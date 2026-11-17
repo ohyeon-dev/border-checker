@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
+from app.core.errors import internal_error
 from app.schemas.pack import (
     PackDetailResponse,
     PackSummaryResponse,
@@ -12,7 +13,6 @@ from app.services.pack_loader import (
     get_rule_by_id,
     list_supported_pack_ids,
     load_pack,
-    load_gdpr_pack,
 )
 
 router = APIRouter(prefix="/api/v1/packs", tags=["packs"])
@@ -23,7 +23,7 @@ def handle_pack_error(error: Exception):
         raise HTTPException(status_code=404, detail=str(error)) from error
     if isinstance(error, ValueError):
         raise HTTPException(status_code=400, detail=str(error)) from error
-    raise HTTPException(status_code=500, detail=str(error)) from error
+    raise internal_error(error, "policy pack lookup") from error
 
 
 @router.get("", response_model=list[PackSummaryResponse])
@@ -72,49 +72,6 @@ def get_pack_rule_by_id(pack_id: str, rule_id: str):
         rule = get_rule_by_id(pack_data, rule_id)
         if not rule:
             raise HTTPException(status_code=404, detail=f"Rule not found: {rule_id}")
-        return rule
-    except HTTPException:
-        raise
-    except Exception as e:
-        handle_pack_error(e)
-
-
-@router.get("/gdpr", response_model=PackSummaryResponse)
-def get_gdpr_pack_summary():
-    try:
-        pack_data = load_gdpr_pack()
-        return get_pack_summary(pack_data)
-    except Exception as e:
-        handle_pack_error(e)
-
-
-@router.get("/gdpr/detail", response_model=PackDetailResponse)
-def get_gdpr_pack_detail():
-    try:
-        pack_data = load_gdpr_pack()
-        return get_pack_detail(pack_data)
-    except Exception as e:
-        handle_pack_error(e)
-
-
-@router.get("/gdpr/rules", response_model=list[RuleDetailResponse])
-def get_gdpr_rules():
-    try:
-        pack_data = load_gdpr_pack()
-        return get_all_rules(pack_data)
-    except Exception as e:
-        handle_pack_error(e)
-
-
-@router.get("/gdpr/rules/{rule_id}", response_model=RuleDetailResponse)
-def get_gdpr_rule_by_id(rule_id: str):
-    try:
-        pack_data = load_gdpr_pack()
-        rule = get_rule_by_id(pack_data, rule_id)
-
-        if not rule:
-            raise HTTPException(status_code=404, detail=f"Rule not found: {rule_id}")
-
         return rule
     except HTTPException:
         raise

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
+from app.core.errors import internal_error
 from app.schemas.sample import DemoScenarioListResponse
 from app.services.file_loader import load_json_file
 from app.utils.path_helper import get_sample_input_path
@@ -22,4 +23,4 @@ def get_demo_scenarios():
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise internal_error(e, "demo scenario load") from e

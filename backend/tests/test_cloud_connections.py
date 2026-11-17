@@ -52,6 +52,8 @@ class FakeS3Client:
         return {
             "Policy": (
                 '{"Version":"2012-10-17","Statement":[{"Effect":"Deny",'
+                '"Principal":"*","Action":"s3:*",'
+                '"Resource":["arn:aws:s3:::demo-bucket","arn:aws:s3:::demo-bucket/*"],'
                 '"Condition":{"Bool":{"aws:SecureTransport":"false"}}}]}'
             )
         }
@@ -116,7 +118,7 @@ class CloudConnectionTests(unittest.TestCase):
 
     def test_access_key_schema_masks_secret_values(self):
         request = AWSAccessKeyS3CheckRequest(
-            access_key_id="AKIATEST",
+            access_key_id="AKIAIOSFODNN7EXAMPLE",
             secret_access_key="SUPERSECRET",
             session_token="SESSIONSECRET",
             bucket_name="demo-bucket",
@@ -140,7 +142,7 @@ class CloudConnectionTests(unittest.TestCase):
             Session = FakeSession
 
         client = build_s3_client_from_access_keys(
-            access_key_id="AKIATEST",
+            access_key_id="AKIAIOSFODNN7EXAMPLE",
             secret_access_key="SUPERSECRET",
             session_token="TOKEN",
             region="ap-northeast-2",
@@ -148,7 +150,7 @@ class CloudConnectionTests(unittest.TestCase):
         )
 
         self.assertEqual(client, {"service": "s3"})
-        self.assertEqual(FakeSession.captured["aws_access_key_id"], "AKIATEST")
+        self.assertEqual(FakeSession.captured["aws_access_key_id"], "AKIAIOSFODNN7EXAMPLE")
         self.assertEqual(FakeSession.captured["region_name"], "ap-northeast-2")
 
     def test_check_with_keys_api_matches_s3_check_response_shape(self):
@@ -178,7 +180,7 @@ class CloudConnectionTests(unittest.TestCase):
             response = TestClient(app).post(
                 "/api/v1/cloud-discovery/aws/s3/check-with-keys",
                 json={
-                    "access_key_id": "AKIATEST",
+                    "access_key_id": "AKIAIOSFODNN7EXAMPLE",
                     "secret_access_key": "SUPERSECRET",
                     "region": "ap-northeast-2",
                     "bucket_name": "demo-bucket",
@@ -217,7 +219,7 @@ class CloudConnectionTests(unittest.TestCase):
             response = TestClient(app).post(
                 "/api/v1/cloud-discovery/aws/s3/apply-with-keys",
                 json={
-                    "access_key_id": "AKIATEST",
+                    "access_key_id": "AKIAIOSFODNN7EXAMPLE",
                     "secret_access_key": "SUPERSECRET",
                     "region": "ap-northeast-2",
                     "bucket_name": "demo-bucket",

@@ -1,4 +1,17 @@
+import logging
 from typing import Any, Dict
+
+logger = logging.getLogger("border_checker")
+
+
+def client_error_code(error: Exception) -> str:
+    """AWS error code of a botocore ClientError, or "" when there is none."""
+    response = getattr(error, "response", {})
+    if isinstance(response, dict):
+        error_info = response.get("Error", {})
+        if isinstance(error_info, dict):
+            return str(error_info.get("Code", ""))
+    return ""
 
 
 def _aws_error_message(error: Exception) -> str:
@@ -12,7 +25,13 @@ def _aws_error_message(error: Exception) -> str:
         return "Border Checker 백엔드의 AWS 자격 증명이 유효하지 않습니다."
     if "NoCredentialsError" in message or "Unable to locate credentials" in message:
         return "Border Checker 백엔드에 AWS 자격 증명이 설정되어 있지 않습니다."
-    return f"AWS 연결 확인 중 오류가 발생했습니다: {message}"
+    # Raw SDK messages can contain account IDs and ARNs of the backend
+    # principal, so only the AWS error code is returned to the caller.
+    logger.warning("AWS STS call failed: %s", message)
+    code = client_error_code(error)
+    if code:
+        return f"AWS 연결 확인 중 오류가 발생했습니다 (AWS 오류 코드: {code})."
+    return "AWS 연결 확인 중 오류가 발생했습니다. 서버 로그를 확인해 주세요."
 
 
 def assume_role(role_arn: str, external_id: str, session_name: str) -> Dict[str, Any]:

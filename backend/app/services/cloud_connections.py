@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
@@ -11,6 +12,11 @@ STORE_PATH = Path(__file__).resolve().parents[2] / "data" / "cloud_connections.j
 DEFAULT_TEMPLATE_URL = (
     "https://example.com/aws_border_checker_role.yaml"
 )
+
+# FastAPI runs sync endpoints in a thread pool. Every read-modify-write of the
+# JSON store happens under this lock so two requests cannot lose each other's
+# update.
+_STORE_LOCK = threading.RLock()
 
 
 def _now() -> str:
@@ -28,10 +34,14 @@ def _read_store() -> Dict[str, Dict[str, Any]]:
 
 def _write_store(store: Dict[str, Dict[str, Any]]) -> None:
     STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STORE_PATH.write_text(
+    # Write to a temporary file and swap it in, so a crash in the middle of a
+    # write cannot leave a half-written (unparseable) store behind.
+    temp_path = STORE_PATH.with_name(STORE_PATH.name + ".tmp")
+    temp_path.write_text(
         json.dumps(store, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    os.replace(temp_path, STORE_PATH)
 
 
 def get_aws_backend_principal_arn() -> str:
@@ -52,21 +62,27 @@ def build_quick_create_url(
     connection_name: str,
     region: str,
     external_id: str,
+    bucket_name: str | None = None,
+    enable_remediation: bool = False,
 ) -> str:
     stack_name = f"border-checker-{connection_name}".replace("_", "-")
-    query = urlencode(
-        {
-            "templateURL": get_aws_cloudformation_template_url(),
-            "stackName": stack_name,
-            "param_BorderCheckerAwsPrincipalArn": get_aws_backend_principal_arn(),
-            "param_ExternalId": external_id,
-        }
-    )
+    params = {
+        "templateURL": get_aws_cloudformation_template_url(),
+        "stackName": stack_name,
+        "param_BorderCheckerAwsPrincipalArn": get_aws_backend_principal_arn(),
+        "param_ExternalId": external_id,
+        # EnableRemediation defaults to false in the template; pass it
+        # explicitly so the "apply recommended settings" step works when asked.
+        "param_EnableRemediation": "true" if enable_remediation else "false",
+    }
+    if bucket_name:
+        # DemoBucketArn is a required template parameter.
+        params["param_DemoBucketArn"] = f"arn:aws:s3:::{bucket_name.strip()}"
+    query = urlencode(params)
     return f"https://{region}.console.aws.amazon.com/cloudformation/home?region={region}#/stacks/quickcreate?{query}"
 
 
 def create_aws_connection(connection_name: str, region: str) -> Dict[str, Any]:
-    store = _read_store()
     connection_id = str(uuid4())
     external_id = str(uuid4())
     record = {
@@ -80,23 +96,27 @@ def create_aws_connection(connection_name: str, region: str) -> Dict[str, Any]:
         "created_at": _now(),
         "updated_at": _now(),
     }
-    store[connection_id] = record
-    _write_store(store)
+    with _STORE_LOCK:
+        store = _read_store()
+        store[connection_id] = record
+        _write_store(store)
     return record
 
 
 def get_connection(connection_id: str) -> Dict[str, Any]:
-    record = _read_store().get(connection_id)
+    with _STORE_LOCK:
+        record = _read_store().get(connection_id)
     if not record:
         raise ValueError("AWS 연결 정보를 찾을 수 없습니다. 연결 시작을 다시 진행해 주세요.")
     return record
 
 
 def update_connection(connection_id: str, **updates: Any) -> Dict[str, Any]:
-    store = _read_store()
-    if connection_id not in store:
-        raise ValueError("AWS 연결 정보를 찾을 수 없습니다. 연결 시작을 다시 진행해 주세요.")
-    store[connection_id].update(updates)
-    store[connection_id]["updated_at"] = _now()
-    _write_store(store)
-    return store[connection_id]
+    with _STORE_LOCK:
+        store = _read_store()
+        if connection_id not in store:
+            raise ValueError("AWS 연결 정보를 찾을 수 없습니다. 연결 시작을 다시 진행해 주세요.")
+        store[connection_id].update(updates)
+        store[connection_id]["updated_at"] = _now()
+        _write_store(store)
+        return store[connection_id]

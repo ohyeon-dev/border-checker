@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
+from app.core.errors import upstream_error
 from app.schemas.cloud_connections import (
     AwsConnectionCompleteRequest,
     AwsConnectionCompleteResponse,
@@ -29,6 +30,8 @@ def start_aws_connection(payload: AwsConnectionStartRequest):
             connection_name=payload.connection_name,
             region=payload.region,
             external_id=record["external_id"],
+            bucket_name=payload.bucket_name,
+            enable_remediation=payload.enable_remediation,
         ),
     )
 
@@ -63,7 +66,13 @@ def complete_aws_connection(payload: AwsConnectionCompleteRequest):
         update_connection(payload.connection_id, status="failed")
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(
-            status_code=400,
-            detail=f"AWS 연결 확인 중 오류가 발생했습니다: {e}",
+        # Do not leave the connection stuck in "testing".
+        try:
+            update_connection(payload.connection_id, status="failed")
+        except ValueError:
+            pass
+        raise upstream_error(
+            e,
+            "AWS connection test",
+            "AWS 연결 확인 중 오류가 발생했습니다. Role ARN과 서버 로그를 확인해 주세요.",
         ) from e
