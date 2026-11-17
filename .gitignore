@@ -18,5 +18,17 @@ dist/
 Thumbs.db
 
 # Logs
-*.logbackend/venv/
+*.log
+
+# Local virtualenvs
+backend/venv/
 venv/
+
+# Runtime data (AWS connection records incl. ExternalId)
+backend/data/cloud_connections.json
+backend/data/*.tmp
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+htmlcov/
