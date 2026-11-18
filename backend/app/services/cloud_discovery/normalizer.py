@@ -64,10 +64,11 @@ def _public_access_block_all_enabled(block: Any) -> bool | None:
         "BlockPublicPolicy",
         "RestrictPublicBuckets",
     )
-    values = [_as_bool(block.get(key)) for key in keys if key in block]
-    if not values:
+    if not any(key in block for key in keys):
         return None
-    return all(value is True for value in values)
+    # All four settings must be explicitly enabled; a missing key means the
+    # protection is not confirmed, so a partial configuration is not "True".
+    return all(_as_bool(block.get(key)) is True for key in keys)
 
 
 def _azure_network_access_control(data: Dict[str, Any]) -> bool | None:

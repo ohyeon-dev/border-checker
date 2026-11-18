@@ -1,6 +1,10 @@
 import os
 from typing import Any, Dict
 
+from app.services.cloud_discovery.aws_s3_review_service import (
+    _policy_requires_secure_transport,
+)
+
 
 def build_mock_aws_s3_discovery(
     bucket_name: str,
@@ -43,8 +47,18 @@ def collect_aws_s3_bucket_live(
         "tags": {},
     }
 
-    location = s3.get_bucket_location(Bucket=bucket_name)
-    discovered["region"] = location.get("LocationConstraint") or "us-east-1"
+    try:
+        location = s3.get_bucket_location(Bucket=bucket_name)
+    except ClientError as exc:
+        code = exc.response.get("Error", {}).get("Code", "")
+        raise ValueError(f"S3 버킷 위치를 조회할 수 없습니다: {code or 'unknown error'}") from exc
+    location_constraint = location.get("LocationConstraint")
+    if location_constraint == "EU":
+        location_constraint = "eu-west-1"
+    discovered["region"] = location_constraint or "us-east-1"
+
+    def _code(exc: ClientError) -> str:
+        return str(exc.response.get("Error", {}).get("Code", ""))
 
     try:
         encryption = s3.get_bucket_encryption(Bucket=bucket_name)
@@ -52,8 +66,13 @@ def collect_aws_s3_bucket_live(
             "Rules", []
         )
         discovered["encryption"]["default_sse_enabled"] = bool(rules)
-    except ClientError:
-        discovered["encryption"]["default_sse_enabled"] = False
+        discovered["encryption"]["effective"] = True
+    except ClientError as exc:
+        if _code(exc) == "ServerSideEncryptionConfigurationNotFoundError":
+            # Since 2023 S3 always applies SSE-S3 as a baseline.
+            discovered["encryption"]["default_sse_enabled"] = False
+            discovered["encryption"]["effective"] = True
+        # Other errors (e.g. AccessDenied) stay unknown instead of "False".
 
     try:
         block = s3.get_public_access_block(Bucket=bucket_name)
@@ -71,11 +90,12 @@ def collect_aws_s3_bucket_live(
 
     try:
         policy = s3.get_bucket_policy(Bucket=bucket_name)
-        policy_text = policy.get("Policy", "")
         discovered["bucket_policy"]["secure_transport_required"] = (
-            "aws:SecureTransport" in policy_text and '"false"' in policy_text
+            _policy_requires_secure_transport(policy.get("Policy"))
         )
-    except ClientError:
-        discovered["bucket_policy"]["secure_transport_required"] = None
+    except ClientError as exc:
+        discovered["bucket_policy"]["secure_transport_required"] = (
+            False if _code(exc) == "NoSuchBucketPolicy" else None
+        )
 
     return discovered

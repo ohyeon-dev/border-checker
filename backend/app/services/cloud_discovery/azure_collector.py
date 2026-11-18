@@ -67,10 +67,12 @@ def collect_azure_storage_account_live(
                 }
             }
         },
-        "supports_https_traffic_only": getattr(
-            account,
-            "supports_https_traffic_only",
-            None,
+        # The Python SDK model exposes the REST property
+        # "supportsHttpsTrafficOnly" as `enable_https_traffic_only`.
+        "supports_https_traffic_only": (
+            getattr(account, "enable_https_traffic_only", None)
+            if getattr(account, "enable_https_traffic_only", None) is not None
+            else getattr(account, "supports_https_traffic_only", None)
         ),
         "minimum_tls_version": getattr(account, "minimum_tls_version", None),
         "public_network_access": getattr(account, "public_network_access", None),
