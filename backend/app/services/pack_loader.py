@@ -1,8 +1,11 @@
 from typing import Any, Dict, List, Optional
 
 from app.core.constants import DEFAULT_DECISION_ORDER, SUPPORTED_DECISIONS
-from app.services.file_loader import load_json_file
-from app.utils.path_helper import get_policy_pack_path
+from pathlib import Path
+
+from app.services.file_loader import load_cached, load_json_file
+from app.services.pack_validation import find_rule_set_problems
+from app.utils.path_helper import get_policy_pack_path, resolve_child_file
 
 DECISION_ALIASES = {
     "allow_with_conditions": "condition_allow",
@@ -73,6 +76,10 @@ def normalize_pack_decisions(pack_data: Dict[str, Any]) -> Dict[str, Any]:
 
     for rule in pack_data.get("rules", []):
         rule["decision"] = normalize_decision_name(rule["decision"])
+        # Some packs (e.g. Korea PIPA) store article numbers as integers; the
+        # API schemas expect strings.
+        if "article" in rule and not isinstance(rule["article"], str):
+            rule["article"] = str(rule["article"])
 
     return pack_data
 
@@ -83,7 +90,15 @@ def load_pack(
 ) -> Dict[str, Any]:
     manifest = get_pack_manifest(pack_id)
     target_file = file_name or manifest["default_pack_file"]
-    pack_path = get_policy_pack_path(manifest["directory"]) / target_file
+    pack_path = resolve_child_file(
+        get_policy_pack_path(manifest["directory"]), target_file
+    )
+    # Parsed, normalized and validated once per file version; the returned
+    # object is shared between requests and must not be modified.
+    return load_cached(pack_path, "policy_pack", _build_pack)
+
+
+def _build_pack(pack_path: Path) -> Dict[str, Any]:
     pack_data = load_json_file(pack_path)
 
     if not isinstance(pack_data, dict):
@@ -100,7 +115,13 @@ def load_input_schema(
 ) -> Dict[str, Any]:
     manifest = get_pack_manifest(pack_id)
     target_file = schema_file_name or manifest["default_schema_file"]
-    schema_path = get_policy_pack_path(manifest["directory"]) / target_file
+    schema_path = resolve_child_file(
+        get_policy_pack_path(manifest["directory"]), target_file
+    )
+    return load_cached(schema_path, "input_schema", _build_input_schema)
+
+
+def _build_input_schema(schema_path: Path) -> Dict[str, Any]:
     schema_data = load_json_file(schema_path)
 
     if not isinstance(schema_data, dict):
@@ -143,6 +164,13 @@ def validate_pack_structure(pack_data: Dict[str, Any]) -> None:
 
     for idx, rule in enumerate(pack_data["rules"]):
         validate_rule_structure(rule, idx)
+
+    # Duplicate rule ids and malformed conditions would otherwise only show up
+    # as a rule that silently never fires (or as an error in the middle of an
+    # evaluation), so they are rejected when the pack is loaded.
+    rule_problems = find_rule_set_problems(pack_data["rules"])
+    if rule_problems:
+        raise ValueError(f"Invalid policy pack rules: {'; '.join(rule_problems[:5])}")
 
 
 def validate_rule_structure(rule: Dict[str, Any], idx: int) -> None:
