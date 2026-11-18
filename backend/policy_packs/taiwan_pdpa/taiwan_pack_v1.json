@@ -2,7 +2,7 @@
   "pack_id": "taiwan",
   "pack_name": "Taiwan PDPA Cross-Border Transfer Review Pack",
   "jurisdiction": "Taiwan",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Rule-based decision-support pack for reviewing Taiwan Personal Data Protection Act (PDPA) collection, processing, use, data subject rights, sensitive data, security maintenance, marketing opt-out, breach notification, commissioned processing, and cross-border transfer restriction scenarios.",
   "supported_decisions": [
     "deny",
@@ -83,6 +83,11 @@
       "scenario_id": "tw-marketing-optout-not-ready",
       "name": "마케팅 이용 + 수신거부 절차 미비",
       "expected_decision": "condition_allow"
+    },
+    {
+      "scenario_id": "tw-cross-border-no-restriction",
+      "name": "국제전송 + 제21조 제한 사유 없음 확인",
+      "expected_decision": "allow"
     }
   ],
   "rules": [
@@ -109,6 +114,28 @@
         "Collection, processing, and use must be within a specific purpose and necessary scope."
       ],
       "explanation_template": "대만 PDPA는 개인정보 수집·처리·이용이 특정 목적과 정당·합리적 관련성을 가져야 한다는 구조입니다."
+    },
+    {
+      "rule_id": "taiwan-pdpa-purpose-necessity-gap",
+      "article": "PDPA Art. 5 / Art. 15 / Art. 19",
+      "title": "Necessity and connection to the purpose are not reviewed",
+      "category": "purpose_limitation",
+      "priority": 58,
+      "decision": "condition_allow",
+      "when": {
+        "field": "purpose_necessity_review_completed",
+        "neq": true
+      },
+      "required_evidence": [
+        "수집·처리·이용 범위가 특정 목적에 필요한 범위인지 검토한 기록"
+      ],
+      "required_actions": [
+        "처리 범위가 특정 목적의 필요 범위 안에 있고 수집 목적과 정당하고 합리적인 관련이 있는지 검토하고 기록하세요."
+      ],
+      "message": "처리 범위가 특정 목적에 필요한 범위인지에 대한 검토가 확인되지 않았습니다.",
+      "references": [
+        "Collection, processing, and use must be within a specific purpose and necessary scope."
+      ]
     },
     {
       "rule_id": "taiwan-pdpa-processing-basis-missing",
@@ -437,6 +464,33 @@
       ]
     },
     {
+      "rule_id": "taiwan-pdpa-baseline-security-gap",
+      "article": "PDPA Art. 18 / Art. 27",
+      "title": "Baseline technical security controls are incomplete",
+      "category": "security",
+      "priority": 60,
+      "decision": "condition_allow",
+      "when": {
+        "field": "baseline_security_controls_ready",
+        "eq": false
+      },
+      "required_evidence": [
+        "저장 시 암호화 설정 내역",
+        "전송 구간 암호화(HTTPS 강제) 설정 내역",
+        "접근통제(공개 접근 차단) 설정 내역"
+      ],
+      "required_actions": [
+        "저장·전송 암호화와 접근통제 설정을 보완하고 증빙을 남기세요."
+      ],
+      "message": "저장 암호화, 전송 암호화, 접근통제 중 확인되지 않은 항목이 있습니다.",
+      "references": [
+        "Government and non-government agencies must implement security/maintenance measures for personal data files."
+      ],
+      "reviewer_notes": [
+        "클라우드에서 확인한 기술 사실(암호화, HTTPS, 공개 차단)이 이 규칙을 통해 대만 팩 결과에 반영됩니다."
+      ]
+    },
+    {
       "rule_id": "taiwan-pdpa-industry-security-plan-unknown",
       "article": "PDPA Art. 27",
       "title": "Industry security maintenance plan applicability is unknown",
@@ -519,6 +573,31 @@
       "message": "위탁 처리 조건이 충분히 확인되지 않아 수동 검토가 필요합니다.",
       "references": [
         "Commissioned parties are deemed to act on behalf of the commissioning agency within the PDPA scope."
+      ]
+    },
+    {
+      "rule_id": "taiwan-pdpa-commissioned-processing-unknown",
+      "article": "PDPA Art. 4",
+      "title": "Commissioned processing involvement not confirmed",
+      "category": "processor_management",
+      "priority": 75,
+      "decision": "manual_review",
+      "when": {
+        "field": "uses_commissioned_processor",
+        "is_null": true
+      },
+      "required_evidence": [
+        "위탁 처리(클라우드, SaaS, 외주사 등) 여부를 확인한 자료"
+      ],
+      "required_actions": [
+        "위탁 처리 여부를 먼저 확인하세요. 위탁한다면 계약, 지시, 보안, 반환·삭제 조건을 이어서 검토해야 합니다."
+      ],
+      "message": "위탁 처리 여부가 확인되지 않아 위탁 관련 검토를 자동으로 생략할 수 없습니다.",
+      "references": [
+        "Commissioned parties are deemed to act on behalf of the commissioning agency within the PDPA scope."
+      ],
+      "reviewer_notes": [
+        "사용 여부가 '모름'이면 처리자 관련 규칙이 하나도 평가되지 않으므로, 허용으로 넘기지 않고 검토로 회부합니다."
       ]
     },
     {
@@ -915,6 +994,83 @@
       "message": "제공된 사실 기준으로 기본 PDPA 통제가 충족되어 허용 가능합니다.",
       "references": [
         "Baseline domestic scenario appears to satisfy core PDPA controls."
+      ]
+    },
+    {
+      "rule_id": "taiwan-transfer-no-restriction-path",
+      "article": "PDPA Art. 5 / Art. 8 / Art. 19 / Art. 21 / Art. 27",
+      "title": "Cross-border transfer with no Article 21 restriction ground",
+      "category": "cross_border_transfer",
+      "priority": 2,
+      "decision": "allow",
+      "when": {
+        "all": [
+          {
+            "field": "specific_purpose_defined",
+            "eq": true
+          },
+          {
+            "field": "collection_processing_basis",
+            "neq": null
+          },
+          {
+            "field": "article8_notice_provided",
+            "eq": true
+          },
+          {
+            "field": "data_subject_rights_request_ready",
+            "eq": true
+          },
+          {
+            "field": "security_maintenance_measures_ready",
+            "eq": true
+          },
+          {
+            "field": "cross_border_transfer",
+            "eq": true
+          },
+          {
+            "field": "target_country_known",
+            "eq": true
+          },
+          {
+            "field": "recipient_country_protection_adequate",
+            "eq": true
+          },
+          {
+            "field": "major_national_interest_involved",
+            "eq": false
+          },
+          {
+            "field": "treaty_or_agreement_restriction_known",
+            "eq": false
+          },
+          {
+            "field": "third_country_circumvention_risk",
+            "eq": false
+          },
+          {
+            "field": "authority_transfer_restriction_applies",
+            "eq": false
+          }
+        ]
+      },
+      "required_evidence": [
+        "수령국 개인정보 보호 수준 검토 기록",
+        "제21조 제한 사유(국가 중대 이익, 조약·협정, 우회 전송, 주무기관 제한)에 해당하지 않음을 확인한 기록",
+        "목적·근거·고지·권리·보안 통제 증빙"
+      ],
+      "required_actions": [
+        "수령국 보호 수준과 제21조 제한 사유 검토 결과를 증빙으로 보관하고, 주무기관의 제한 명령이 새로 나오는지 주기적으로 확인하세요."
+      ],
+      "message": "국제전송이지만 제21조 제한 사유가 모두 해당 없음으로 확인되고 기본 PDPA 통제가 충족되어 허용 가능합니다.",
+      "references": [
+        "Recipient country protection is a key Article 21 risk factor.",
+        "Baseline domestic scenario appears to satisfy core PDPA controls."
+      ],
+      "reviewer_notes": [
+        "네 가지 제한 사유와 수령국 보호 수준이 모두 명시적으로 확인된 경우에만 발동합니다. 하나라도 '모름'이면 검토로 회부됩니다.",
+        "제21조가 제한 사유가 없을 때 국제전송을 허용하는 구조인지는 조문 원문으로 확인이 필요합니다."
       ]
     }
   ]

@@ -63,9 +63,10 @@ def derive_baseline_security_controls_ready(merged_data: Dict[str, Any]) -> bool
     )
 
 
-def derive_saudi_transfer_outside_kingdom(target_country: str | None) -> bool:
+def derive_saudi_transfer_outside_kingdom(target_country: str | None) -> bool | None:
+    # Unknown destination stays unknown (None) instead of "not a transfer".
     if not target_country:
-        return False
+        return None
     return target_country != "SA"
 
 
@@ -212,7 +213,12 @@ def build_taiwan_pdpa_derived_fields(merged_data: Dict[str, Any]) -> Dict[str, A
         merged_data
     )
     cross_border_transfer = merged_data.get("cross_border_transfer")
-    if cross_border_transfer is None:
+    if transfer_outside_taiwan is True:
+        # The target region is observably outside Taiwan. A user answer of
+        # "no cross-border transfer" must not switch off the Article 21
+        # transfer rules, so the region-derived fact wins.
+        cross_border_transfer = True
+    elif cross_border_transfer is None:
         cross_border_transfer = transfer_outside_taiwan
 
     return {
@@ -299,22 +305,29 @@ def build_saudi_pdpl_derived_fields(merged_data: Dict[str, Any]) -> Dict[str, An
     }
 
 
+def _select_pack_builder(schema_id: str):
+    if schema_id.startswith("saudi_pdpl"):
+        return build_saudi_pdpl_derived_fields
+    if schema_id.startswith(("taiwan", "taiwan_pdpa")):
+        return build_taiwan_pdpa_derived_fields
+    if schema_id.startswith(("lgpd", "brazil_lgpd")):
+        return build_lgpd_derived_fields
+    if schema_id.startswith("pipa"):
+        return build_korea_pipa_derived_fields
+    return build_gdpr_derived_fields
+
+
 def build_derived_fields(
     merged_data: Dict[str, Any],
     schema: Dict[str, Any],
 ) -> Dict[str, Any]:
     schema_id = str(schema.get("schema_id", "")).lower()
+    derived = _select_pack_builder(schema_id)(merged_data)
 
-    if schema_id.startswith("saudi_pdpl"):
-        return build_saudi_pdpl_derived_fields(merged_data)
-
-    if schema_id.startswith(("taiwan", "taiwan_pdpa")):
-        return build_taiwan_pdpa_derived_fields(merged_data)
-
-    if schema_id.startswith(("lgpd", "brazil_lgpd")):
-        return build_lgpd_derived_fields(merged_data)
-
-    if schema_id.startswith("pipa"):
-        return build_korea_pipa_derived_fields(merged_data)
-
-    return build_gdpr_derived_fields(merged_data)
+    # Source location discovered from the cloud (e.g. S3 bucket region) is
+    # surfaced as a country so it is visible in the evaluation trace and can
+    # be compared with the target country.
+    current_country = derive_target_country(merged_data.get("current_region"))
+    derived["current_country"] = current_country
+    derived["current_country_known"] = current_country is not None
+    return derived

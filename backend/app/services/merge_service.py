@@ -59,6 +59,68 @@ def validate_required_fields(
     return missing_fields
 
 
+def _json_type_name(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, list):
+        return "array"
+    return "object"
+
+
+def flatten_input_fields(schema: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Fields a caller may supply (everything except derived fields)."""
+    groups = schema.get("groups", {})
+    collected_fields = groups.get("collected_fields", {})
+
+    field_map: Dict[str, Dict[str, Any]] = {}
+    field_map.update(collected_fields.get("auto", {}))
+    field_map.update(collected_fields.get("semi_auto", {}))
+    field_map.update(groups.get("manual_context_fields", {}))
+    return field_map
+
+
+def validate_field_types(
+    schema: Dict[str, Any],
+    input_data: Dict[str, Any],
+) -> List[str]:
+    """Return fields whose value type does not match the pack input schema.
+
+    The rule engine compares with ``is True`` / ``== False``. A string such as
+    "true" would silently be treated as "not confirmed" instead of being
+    rejected, so wrong types are refused before evaluation. ``None`` means
+    "unknown / not answered" and is left to the required-field check. Fields
+    that are not declared in the schema (extra cloud evidence) are ignored.
+    """
+    problems: List[str] = []
+
+    for field_name, meta in flatten_input_fields(schema).items():
+        if field_name not in input_data:
+            continue
+
+        value = input_data[field_name]
+        if value is None:
+            continue
+
+        declared = meta.get("type")
+        allowed = declared if isinstance(declared, list) else [declared]
+        allowed = [item for item in allowed if isinstance(item, str)]
+        if not allowed:
+            continue
+
+        actual = _json_type_name(value)
+        if actual not in allowed:
+            expected = "/".join(item for item in allowed if item != "null")
+            problems.append(f"{field_name} (expected {expected}, got {actual})")
+
+    return problems
+
+
 def merge_inputs(
     schema: Dict[str, Any],
     aws_data: Dict[str, Any],
@@ -68,6 +130,12 @@ def merge_inputs(
 
     merged_data.update(aws_data)
     merged_data.update(policy_data)
+
+    type_problems = validate_field_types(schema, merged_data)
+    if type_problems:
+        raise ValueError(
+            f"Invalid field types: {', '.join(type_problems)}"
+        )
 
     derived = build_derived_fields(
         merged_data=merged_data,

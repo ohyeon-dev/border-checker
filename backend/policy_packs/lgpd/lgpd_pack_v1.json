@@ -2,7 +2,7 @@
   "pack_id": "lgpd",
   "pack_name": "Brazil LGPD Cross-Border Transfer Review Pack",
   "jurisdiction": "Federative Republic of Brazil",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Rule-based decision-support pack for reviewing Brazil LGPD international data transfer scenarios, privacy notice and data subject rights readiness, processor governance, ANPD-approved transfer safeguards, security incident readiness, and operational accountability.",
   "supported_decisions": [
     "deny",
@@ -82,14 +82,19 @@
       "expected_decision": "condition_allow"
     },
     {
-      "scenario_id": "brazil-sensitive-review",
-      "name": "민감정보 + 민감정보 처리 근거 미확정",
-      "expected_decision": "manual_review"
+      "scenario_id": "brazil-sensitive-basis-missing",
+      "name": "민감정보 + 민감정보 처리 근거 없음",
+      "expected_decision": "deny"
     },
     {
       "scenario_id": "brazil-no-transfer-mechanism",
       "name": "국외 이전 메커니즘 부재",
       "expected_decision": "deny"
+    },
+    {
+      "scenario_id": "brazil-sensitive-impact-report-missing",
+      "name": "민감정보 + 영향평가 보고서 미완료",
+      "expected_decision": "manual_review"
     }
   ],
   "rules": [
@@ -147,9 +152,9 @@
       ]
     },
     {
-      "rule_id": "brazil-lgpd-sensitive-legitimate-interest",
+      "rule_id": "brazil-lgpd-sensitive-basis-not-permitted",
       "article": "LGPD Art. 11",
-      "title": "Legitimate interest is used for sensitive data",
+      "title": "Sensitive data basis is not an Article 11 basis",
       "category": "sensitive_data",
       "priority": 98,
       "decision": "deny",
@@ -161,7 +166,22 @@
           },
           {
             "field": "sensitive_data_legal_basis",
-            "eq": "legitimate_interest"
+            "neq": null
+          },
+          {
+            "not": {
+              "field": "sensitive_data_legal_basis",
+              "in": [
+                "consent",
+                "legal_or_regulatory_obligation",
+                "public_policy",
+                "research",
+                "judicial_administrative_arbitration",
+                "life_or_physical_safety",
+                "health_protection",
+                "fraud_prevention_security"
+              ]
+            }
           }
         ]
       },
@@ -169,11 +189,14 @@
         "민감정보 처리 근거 검토 기록"
       ],
       "required_actions": [
-        "민감정보 처리에는 정당한 이익 경로를 사용하지 말고 LGPD Art. 11의 허용 근거로 재설계하거나 처리를 중단하세요."
+        "민감정보 처리에는 정당한 이익 등 Art. 11에 없는 근거를 사용하지 말고, LGPD Art. 11의 허용 근거로 재설계하거나 처리를 중단하세요."
       ],
-      "message": "민감정보 처리에 정당한 이익을 사용하고 있어 현재 상태로는 허용하기 어렵습니다.",
+      "message": "민감정보 처리 근거가 LGPD Art. 11이 허용하는 근거 목록에 없어 현재 상태로는 허용하기 어렵습니다.",
       "references": [
         "LGPD Art. 11 does not provide legitimate interest as a sensitive data basis."
+      ],
+      "reviewer_notes": [
+        "허용 근거 목록은 입력 스키마의 sensitive_data_legal_basis 선택지와 같습니다. 목록을 바꾸면 이 규칙도 함께 바꾸세요."
       ]
     },
     {
@@ -558,6 +581,39 @@
       ]
     },
     {
+      "rule_id": "brazil-processor-agreement-unknown",
+      "article": "LGPD Art. 39 / Art. 46 / Resolution CD/ANPD No. 19/2024 Annex II",
+      "title": "Processor terms not confirmed",
+      "category": "processor_management",
+      "priority": 77,
+      "decision": "manual_review",
+      "when": {
+        "all": [
+          {
+            "field": "uses_processor",
+            "eq": true
+          },
+          {
+            "field": "processor_agreement_in_place",
+            "is_null": true
+          }
+        ]
+      },
+      "required_evidence": [
+        "프로세서 계약, 처리 지시, 보안 의무 또는 동등한 서면 조건"
+      ],
+      "required_actions": [
+        "프로세서 계약 또는 처리 지시 문서의 존재 여부를 확인한 뒤 수동 승인 여부를 결정하세요."
+      ],
+      "message": "프로세서를 사용하지만 계약 조건 체결 여부가 확인되지 않았습니다.",
+      "references": [
+        "Processors should process according to controller instructions and both agents should adopt security measures."
+      ],
+      "reviewer_notes": [
+        "계약 체결 여부가 '모름'이면 자동 허용하지 않고 검토로 회부합니다."
+      ]
+    },
+    {
       "rule_id": "brazil-processor-verification-review",
       "article": "LGPD Art. 39 / Art. 46 / Resolution CD/ANPD No. 19/2024 Art. 4(2)",
       "title": "Processor guarantees are not fully verified",
@@ -594,6 +650,31 @@
       "message": "프로세서 검증 또는 후속이전 통제가 불충분해 수동 검토가 필요합니다.",
       "references": [
         "Controller and processor must be able to demonstrate compliance in a manner compatible with the risk and transfer mechanism used."
+      ]
+    },
+    {
+      "rule_id": "brazil-processor-usage-unknown",
+      "article": "LGPD Art. 39 / Art. 46 / Resolution CD/ANPD No. 19/2024 Annex II",
+      "title": "Processor involvement not confirmed",
+      "category": "processor_management",
+      "priority": 75,
+      "decision": "manual_review",
+      "when": {
+        "field": "uses_processor",
+        "is_null": true
+      },
+      "required_evidence": [
+        "외부 처리자(클라우드, SaaS, 외주사 등) 사용 여부를 확인한 자료"
+      ],
+      "required_actions": [
+        "외부 처리자 사용 여부를 먼저 확인하세요. 사용한다면 처리자 계약, 준수 검증, 하위처리자 통제를 이어서 검토해야 합니다."
+      ],
+      "message": "외부 처리자 사용 여부가 확인되지 않아 처리자 관련 검토를 자동으로 생략할 수 없습니다.",
+      "references": [
+        "Processors should process according to controller instructions and both agents should adopt security measures."
+      ],
+      "reviewer_notes": [
+        "사용 여부가 '모름'이면 처리자 관련 규칙이 하나도 평가되지 않으므로, 허용으로 넘기지 않고 검토로 회부합니다."
       ]
     },
     {
@@ -807,6 +888,28 @@
       "message": "정보주체 권리 요청 대응 절차가 충분히 정리되지 않았습니다.",
       "references": [
         "Data subjects must be able to exercise rights under the LGPD."
+      ]
+    },
+    {
+      "rule_id": "brazil-privacy-policy-gap",
+      "article": "LGPD Art. 9",
+      "title": "Controller privacy policy is not confirmed",
+      "category": "transparency_and_accountability",
+      "priority": 56,
+      "decision": "condition_allow",
+      "when": {
+        "field": "privacy_policy_available",
+        "neq": true
+      },
+      "required_evidence": [
+        "공개된 개인정보 처리방침 또는 동등한 고지문"
+      ],
+      "required_actions": [
+        "처리 목적, 방식, 기간, 컨트롤러 정보, 권리 행사 방법을 담은 처리방침을 공개하세요."
+      ],
+      "message": "개인정보 처리방침 또는 동등한 고지의 공개 여부가 확인되지 않았습니다.",
+      "references": [
+        "Data subjects are entitled to clear and accessible information about the processing of their data."
       ]
     },
     {

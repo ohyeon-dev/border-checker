@@ -1,8 +1,12 @@
 from typing import Any, Dict, List
 
 from app.core.constants import DEFAULT_DECISION_ORDER
-from app.services.condition_evaluator import evaluate_condition_with_trace
+from app.services.condition_evaluator import (
+    evaluate_condition_with_trace,
+    format_value,
+)
 from app.services.explanation_service import (
+    TRANSFER_FLAGS,
     build_explanation,
     build_next_steps,
     build_summary,
@@ -58,26 +62,13 @@ def sort_triggered_rules(
 def build_input_observations(merged_input: Dict[str, Any]) -> List[str]:
     cross_border_observation = None
 
-    if "transfer_outside_kingdom" in merged_input:
-        cross_border_observation = "사우디 기준 국외 이전 여부: " + (
-            "예" if merged_input.get("transfer_outside_kingdom") else "아니오"
-        )
-    elif "transfer_outside_brazil" in merged_input:
-        cross_border_observation = "브라질 LGPD 기준 국제이전 여부: " + (
-            "예" if merged_input.get("transfer_outside_brazil") else "아니오"
-        )
-    elif "transfer_outside_korea" in merged_input:
-        cross_border_observation = "한국 PIPA 기준 국외이전 여부: " + (
-            "예" if merged_input.get("transfer_outside_korea") else "아니오"
-        )
-    elif "transfer_outside_taiwan" in merged_input:
-        cross_border_observation = "대만 PDPA 기준 국외전송 여부: " + (
-            "예" if merged_input.get("transfer_outside_taiwan") else "아니오"
-        )
-    elif "is_third_country_transfer" in merged_input:
-        cross_border_observation = "제3국 이전 여부: " + (
-            "예" if merged_input.get("is_third_country_transfer") else "아니오"
-        )
+    for key, label, noun in TRANSFER_FLAGS:
+        if key in merged_input:
+            cross_border_observation = (
+                f"{label} 기준 {noun} 여부: "
+                f"{format_value(merged_input.get(key))}"
+            )
+            break
 
     observations = [
         f"데이터셋: {merged_input.get('dataset_name', '미확인')}",
@@ -89,6 +80,7 @@ def build_input_observations(merged_input: Dict[str, Any]) -> List[str]:
             )
         ),
         f"현재 리전: {merged_input.get('current_region', '미확인')}",
+        f"현재 국가: {merged_input.get('current_country') or '미확인'}",
         f"대상 리전: {merged_input.get('target_region', '미확인')}",
         f"대상 국가: {merged_input.get('target_country', '미확인')}",
     ]

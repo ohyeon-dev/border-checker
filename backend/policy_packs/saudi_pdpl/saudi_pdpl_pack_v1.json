@@ -2,7 +2,7 @@
   "pack_id": "saudi_pdpl",
   "pack_name": "Saudi PDPL Cross-Border Transfer Review Pack",
   "jurisdiction": "Kingdom of Saudi Arabia",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Rule-based decision-support pack for reviewing Saudi PDPL cross-border transfer scenarios, privacy policy and rights readiness, processor governance, approved safeguards, and operational accountability.",
   "supported_decisions": [
     "deny",
@@ -286,6 +286,39 @@
       ]
     },
     {
+      "rule_id": "saudi-processor-agreement-unknown",
+      "article": "PDPL Art. 8",
+      "title": "Processor terms not confirmed",
+      "category": "processor_management",
+      "priority": 78,
+      "decision": "manual_review",
+      "when": {
+        "all": [
+          {
+            "field": "uses_processor",
+            "eq": true
+          },
+          {
+            "field": "processor_agreement_in_place",
+            "is_null": true
+          }
+        ]
+      },
+      "required_evidence": [
+        "프로세서 계약 또는 동등한 서면 조건"
+      ],
+      "required_actions": [
+        "프로세서 계약 체결 여부를 확인한 뒤 수동 승인 여부를 결정하세요."
+      ],
+      "message": "프로세서를 사용하지만 계약 조건 체결 여부가 확인되지 않았습니다.",
+      "references": [
+        "Controller must select and monitor processors with sufficient guarantees"
+      ],
+      "reviewer_notes": [
+        "계약 체결 여부가 '모름'이면 자동 허용하지 않고 검토로 회부합니다."
+      ]
+    },
+    {
       "rule_id": "saudi-transfer-destination-unknown",
       "article": "Transfer Regulation Art. 2",
       "title": "Transfer destination is not clearly identified",
@@ -415,6 +448,31 @@
       "message": "프로세서 검증 또는 재이전 통제가 불충분해 수동 검토가 필요합니다.",
       "references": [
         "Controller remains responsible for processor oversight"
+      ]
+    },
+    {
+      "rule_id": "saudi-processor-usage-unknown",
+      "article": "PDPL Art. 8",
+      "title": "Processor involvement not confirmed",
+      "category": "processor_management",
+      "priority": 76,
+      "decision": "manual_review",
+      "when": {
+        "field": "uses_processor",
+        "is_null": true
+      },
+      "required_evidence": [
+        "외부 처리자(클라우드, SaaS, 외주사 등) 사용 여부를 확인한 자료"
+      ],
+      "required_actions": [
+        "외부 처리자 사용 여부를 먼저 확인하세요. 사용한다면 프로세서 계약, 준수 검증, 재이전 통제를 이어서 검토해야 합니다."
+      ],
+      "message": "외부 처리자 사용 여부가 확인되지 않아 프로세서 관련 검토를 자동으로 생략할 수 없습니다.",
+      "references": [
+        "Controller remains responsible for processor oversight"
+      ],
+      "reviewer_notes": [
+        "사용 여부가 '모름'이면 처리자 관련 규칙이 하나도 평가되지 않으므로, 허용으로 넘기지 않고 검토로 회부합니다."
       ]
     },
     {

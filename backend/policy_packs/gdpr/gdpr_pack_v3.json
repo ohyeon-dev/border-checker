@@ -2,7 +2,7 @@
   "pack_id": "gdpr",
   "pack_name": "GDPR Cross-Border Transfer Review Pack",
   "jurisdiction": "EU / EEA",
-  "version": "3.1.0",
+  "version": "3.3.0",
   "description": "Rule-based decision-support pack for reviewing GDPR cross-border transfers, processor arrangements, rights readiness, DPIA/DPO obligations, breach preparedness, and transfer mechanism governance.",
   "supported_decisions": [
     "deny",
@@ -106,6 +106,38 @@
       ]
     },
     {
+      "rule_id": "gdpr-art-3-territorial-scope-review",
+      "article": "GDPR Art. 3",
+      "title": "GDPR 적용 범위 확인 필요",
+      "category": "scope",
+      "priority": 97,
+      "decision": "manual_review",
+      "when": {
+        "not": {
+          "field": "data_subject_region",
+          "in": [
+            "EU",
+            "EEA",
+            "UK"
+          ]
+        }
+      },
+      "required_evidence": [
+        "UK GDPR 적용 여부와 이전 메커니즘 검토 자료"
+      ],
+      "required_actions": [
+        "EU 내 사업장 존재, EU 정보주체 대상 재화·서비스 제공, 행태 모니터링 여부로 GDPR 적용 대상인지 확인하세요."
+      ],
+      "message": "정보주체가 EU/EEA로 확인되지 않아 GDPR 적용 여부(제3조 영토적 범위)를 먼저 검토해야 합니다.",
+      "references": [
+        "UK GDPR should be reviewed separately from EU GDPR."
+      ],
+      "reviewer_notes": [
+        "발표 범위에서는 UK GDPR을 별도 확장 영역으로 설명하세요."
+      ],
+      "explanation_template": "EU/EEA 정보주체가 아니면 역내 이전 허용 경로를 적용하지 않고 GDPR 적용 범위 검토로 회부합니다."
+    },
+    {
       "rule_id": "gdpr-art-6-lawful-basis-missing",
       "article": "GDPR Art. 6",
       "title": "Lawful basis missing",
@@ -113,8 +145,20 @@
       "priority": 100,
       "decision": "deny",
       "when": {
-        "field": "lawful_basis",
-        "eq": null
+        "any": [
+          {
+            "field": "lawful_basis",
+            "eq": null
+          },
+          {
+            "field": "lawful_basis",
+            "eq": ""
+          },
+          {
+            "field": "lawful_basis",
+            "eq": "unknown"
+          }
+        ]
       },
       "required_evidence": [
         "처리 목적과 연결된 제6조 적법 근거 문서"
@@ -387,6 +431,31 @@
       ],
       "reviewer_notes": [
         "하위 처리자 구조와 감사권 조항까지 포함해 검토하세요."
+      ]
+    },
+    {
+      "rule_id": "gdpr-art-28-processor-usage-unknown",
+      "article": "GDPR Art. 28",
+      "title": "Processor involvement not confirmed",
+      "category": "processor_management",
+      "priority": 76,
+      "decision": "manual_review",
+      "when": {
+        "field": "uses_processor",
+        "is_null": true
+      },
+      "required_evidence": [
+        "외부 처리자(클라우드, SaaS, 외주사 등) 사용 여부를 확인한 자료"
+      ],
+      "required_actions": [
+        "외부 처리자 사용 여부를 먼저 확인하세요. 사용한다면 DPA, 역할 분담, 수탁자 보증을 이어서 검토해야 합니다."
+      ],
+      "message": "외부 처리자 사용 여부가 확인되지 않아 제28조 검토를 자동으로 생략할 수 없습니다.",
+      "references": [
+        "Processor obligations"
+      ],
+      "reviewer_notes": [
+        "사용 여부가 '모름'이면 처리자 관련 규칙이 하나도 평가되지 않으므로, 허용으로 넘기지 않고 검토로 회부합니다."
       ]
     },
     {
@@ -852,6 +921,30 @@
       ]
     },
     {
+      "rule_id": "gdpr-art-32-33-incident-response-gap",
+      "article": "GDPR Art. 32 / Art. 33",
+      "title": "Incident response process is not confirmed",
+      "category": "security_controls",
+      "priority": 46,
+      "decision": "condition_allow",
+      "when": {
+        "field": "incident_response_in_place",
+        "neq": true
+      },
+      "required_evidence": [
+        "문서화된 침해사고 대응 절차",
+        "대응 담당자와 연락 체계"
+      ],
+      "required_actions": [
+        "침해사고 탐지, 보고, 조치 절차를 문서화하고 담당자를 지정하세요."
+      ],
+      "message": "문서화된 침해사고 대응 절차가 확인되지 않았습니다.",
+      "references": [
+        "Security of processing",
+        "Notification of a personal data breach to the supervisory authority"
+      ]
+    },
+    {
       "rule_id": "gdpr-art-46-safeguards-path",
       "article": "GDPR Art. 46",
       "title": "Appropriate safeguards path available",
@@ -926,6 +1019,13 @@
       "decision": "allow",
       "when": {
         "all": [
+          {
+            "field": "data_subject_region",
+            "in": [
+              "EU",
+              "EEA"
+            ]
+          },
           {
             "field": "target_country_known",
             "eq": true

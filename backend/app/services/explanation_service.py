@@ -47,6 +47,35 @@ def format_rule_explanation(rule: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+# (merged_input key, jurisdiction label, transfer noun). Order matters: the
+# pack-specific keys are checked before the generic GDPR key, because the
+# PIPA pack also sets is_third_country_transfer.
+TRANSFER_FLAGS = [
+    ("transfer_outside_kingdom", "사우디", "국외 이전"),
+    ("transfer_outside_brazil", "브라질 LGPD", "국제이전"),
+    ("transfer_outside_korea", "한국 PIPA", "국외이전"),
+    ("transfer_outside_taiwan", "대만 PDPA", "국외전송"),
+    ("is_third_country_transfer", "EU/EEA", "제3국 이전"),
+]
+
+
+def build_transfer_sentence(merged_input: Dict[str, Any]) -> str:
+    for key, label, noun in TRANSFER_FLAGS:
+        if key not in merged_input:
+            continue
+        value = merged_input.get(key)
+        if value is True:
+            return f"{label} 기준 {noun}으로 평가됩니다."
+        if value is False:
+            if key == "is_third_country_transfer" and merged_input.get(
+                "data_subject_region"
+            ) not in {"EU", "EEA"}:
+                return "EU/EEA 정보주체로 확인되지 않아 GDPR 적용 범위 검토가 필요합니다."
+            return f"{label} 기준 {noun}으로 보이지 않습니다."
+        return f"대상 위치를 확인할 수 없어 {label} 기준 {noun} 여부를 판단하지 못했습니다."
+    return "국외 이전 여부를 판단할 정보가 없습니다."
+
+
 def build_context_sentence(merged_input: Dict[str, Any]) -> str:
     dataset_name = merged_input.get("dataset_name", "이 데이터셋")
     data_subject_region = merged_input.get(
@@ -56,42 +85,7 @@ def build_context_sentence(merged_input: Dict[str, Any]) -> str:
     current_region = merged_input.get("current_region", "미확인")
     target_region = merged_input.get("target_region", "미확인")
     target_country = merged_input.get("target_country", "미확인")
-    is_third_country_transfer = merged_input.get("is_third_country_transfer")
-    transfer_outside_kingdom = merged_input.get("transfer_outside_kingdom")
-    transfer_outside_brazil = merged_input.get("transfer_outside_brazil")
-    transfer_outside_korea = merged_input.get("transfer_outside_korea")
-    transfer_outside_taiwan = merged_input.get("transfer_outside_taiwan")
-
-    if isinstance(transfer_outside_kingdom, bool):
-        transfer_text = (
-            "사우디 기준 국외 이전으로 평가됩니다."
-            if transfer_outside_kingdom
-            else "사우디 기준 국외 이전으로 보이지 않습니다."
-        )
-    elif isinstance(transfer_outside_brazil, bool):
-        transfer_text = (
-            "브라질 LGPD 기준 국제이전으로 평가됩니다."
-            if transfer_outside_brazil
-            else "브라질 LGPD 기준 국제이전으로 보이지 않습니다."
-        )
-    elif isinstance(transfer_outside_korea, bool):
-        transfer_text = (
-            "한국 PIPA 기준 국외이전으로 평가됩니다."
-            if transfer_outside_korea
-            else "한국 PIPA 기준 국외이전으로 보이지 않습니다."
-        )
-    elif isinstance(transfer_outside_taiwan, bool):
-        transfer_text = (
-            "대만 PDPA 기준 국외전송으로 평가됩니다."
-            if transfer_outside_taiwan
-            else "대만 PDPA 기준 국외전송으로 보이지 않습니다."
-        )
-    else:
-        transfer_text = (
-            "EU/EEA 기준 제3국 이전으로 평가됩니다."
-            if is_third_country_transfer
-            else "EU/EEA 기준 제3국 이전으로 보이지 않습니다."
-        )
+    transfer_text = build_transfer_sentence(merged_input)
 
     return (
         f"평가 대상은 {dataset_name}이며, {data_subject_region} 정보주체 데이터를 "

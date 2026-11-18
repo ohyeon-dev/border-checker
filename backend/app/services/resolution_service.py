@@ -1,5 +1,7 @@
 from typing import Any, Dict, List
 
+from app.core.constants import DEFAULT_DECISION_ORDER
+
 
 def resolve_final_decision(
     triggered_rules: List[Dict[str, Any]],
@@ -10,11 +12,16 @@ def resolve_final_decision(
 
     decisions = [rule["decision"] for rule in triggered_rules]
 
-    for decision in decision_order:
+    # Fall back to the default order for any decision a pack forgot to list,
+    # so a triggered "deny" can never silently resolve to "allow".
+    order = list(decision_order) + [
+        decision for decision in DEFAULT_DECISION_ORDER if decision not in decision_order
+    ]
+    for decision in order:
         if decision in decisions:
             return decision
 
-    return "allow"
+    return "manual_review"
 
 
 def collect_legal_basis_articles(triggered_rules: List[Dict[str, Any]]) -> List[str]:
