@@ -1,10 +1,12 @@
 from fastapi import APIRouter, HTTPException
 
+from app.core.errors import internal_error
 from app.schemas.merge import MergeRequest, MergeResponse, MergeSampleRequest
+from app.services.evaluation_pipeline import resolve_cloud_evidence
 from app.services.file_loader import load_json_file, load_yaml_file
 from app.services.merge_service import merge_inputs
 from app.services.pack_loader import load_input_schema
-from app.utils.path_helper import get_sample_input_path
+from app.utils.path_helper import get_sample_input_path, resolve_child_file
 
 router = APIRouter(prefix="/api/v1", tags=["merge"])
 
@@ -17,10 +19,16 @@ def merge_custom_inputs(payload: MergeRequest):
             schema_file_name=payload.schema_file_name,
         )
 
+        aws_data, policy_data, _ = resolve_cloud_evidence(
+            payload.pack_id,
+            payload.aws_data,
+            payload.policy_data,
+            payload.cloud_evidence_id,
+        )
         merged_input = merge_inputs(
             schema=schema,
-            aws_data=payload.aws_data,
-            policy_data=payload.policy_data,
+            aws_data=aws_data,
+            policy_data=policy_data,
         )
 
         return MergeResponse(
@@ -32,7 +40,7 @@ def merge_custom_inputs(payload: MergeRequest):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise internal_error(e, "input merge") from e
 
 
 @router.post("/merge-sample", response_model=MergeResponse)
@@ -44,8 +52,8 @@ def merge_sample_inputs(payload: MergeSampleRequest):
             pack_id=payload.pack_id,
             schema_file_name=payload.schema_file_name,
         )
-        aws_data = load_json_file(sample_input_path / payload.aws_file_name)
-        policy_data = load_yaml_file(sample_input_path / payload.policy_file_name)
+        aws_data = load_json_file(resolve_child_file(sample_input_path, payload.aws_file_name))
+        policy_data = load_yaml_file(resolve_child_file(sample_input_path, payload.policy_file_name))
 
         merged_input = merge_inputs(schema, aws_data, policy_data)
 
@@ -58,4 +66,4 @@ def merge_sample_inputs(payload: MergeSampleRequest):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise internal_error(e, "input merge") from e

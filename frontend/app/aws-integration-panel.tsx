@@ -14,6 +14,48 @@ import { ActionButton, ErrorBanner, TextList } from "./workspace-ui";
 
 const DEFAULT_AWS_CONSOLE_REGION = "ap-northeast-2";
 
+type ApplySelection = {
+  apply_encryption: boolean;
+  apply_public_access_block: boolean;
+  apply_secure_transport_policy: boolean;
+  apply_tags: boolean;
+};
+
+const DEFAULT_APPLY_SELECTION: ApplySelection = {
+  apply_encryption: true,
+  apply_public_access_block: true,
+  apply_secure_transport_policy: true,
+  apply_tags: true,
+};
+
+const applyOptionLabels: Array<[keyof ApplySelection, string, string]> = [
+  [
+    "apply_encryption",
+    "기본 서버 측 암호화",
+    "기본 암호화가 없을 때만 AES256을 설정합니다. 기존 SSE-KMS 설정은 그대로 유지합니다.",
+  ],
+  [
+    "apply_secure_transport_policy",
+    "HTTPS 강제 bucket policy",
+    "기존 정책 statement를 유지한 채 aws:SecureTransport=false 요청 거부 statement만 추가합니다.",
+  ],
+  [
+    "apply_public_access_block",
+    "Public Access Block 4개 항목",
+    "퍼블릭 ACL·정책을 차단합니다. 퍼블릭 공개가 필요한 버킷은 선택하지 마세요.",
+  ],
+  [
+    "apply_tags",
+    "업무 속성 태그",
+    "이미 알고 있는 data_type, contains_sensitive_data, uses_processor 값을 기존 태그에 병합합니다.",
+  ],
+];
+
+function regionOrNull(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
 const technicalFields = [
   "current_region",
   "encryption_at_rest",
@@ -199,6 +241,13 @@ function ResultCards({ result }: { result: AwsS3CheckResponse }) {
           emptyCopy="추가 설명이 없습니다."
           compact
         />
+        {result.applied_changes && result.applied_changes.length > 0 ? (
+          <TextList
+            title="이번에 변경된 설정"
+            items={result.applied_changes}
+            compact
+          />
+        ) : null}
       </div>
 
       <div className="rounded-lg border border-[var(--color-line)] bg-white p-4 lg:col-span-2">
@@ -228,6 +277,10 @@ export function AwsIntegrationPanel({
   const aws = useAwsIntegration();
   const [isClearDialogOpen, setIsClearDialogOpen] = useState(false);
   const [isApplyPreviewOpen, setIsApplyPreviewOpen] = useState(false);
+  const [applySelection, setApplySelection] = useState<ApplySelection>(
+    DEFAULT_APPLY_SELECTION,
+  );
+  const [enableRemediation, setEnableRemediation] = useState(false);
   const connectionId = aws.startResult?.connection_id;
   const roleConnected = aws.connectionResult?.status === "connected";
 
@@ -301,6 +354,7 @@ export function AwsIntegrationPanel({
           access_key_id: aws.accessKeyId.trim(),
           secret_access_key: aws.secretAccessKey,
           session_token: aws.sessionToken.trim() || null,
+          region: regionOrNull(aws.region),
           bucket_name: aws.bucketName.trim(),
         }),
       },
@@ -318,8 +372,10 @@ export function AwsIntegrationPanel({
           access_key_id: aws.accessKeyId.trim(),
           secret_access_key: aws.secretAccessKey,
           session_token: aws.sessionToken.trim() || null,
+          region: regionOrNull(aws.region),
           bucket_name: aws.bucketName.trim(),
           ...knownTagPayload(),
+          ...applySelection,
         }),
       },
     );
@@ -333,7 +389,9 @@ export function AwsIntegrationPanel({
         method: "POST",
         body: JSON.stringify({
           connection_name: aws.connectionName,
-          region: DEFAULT_AWS_CONSOLE_REGION,
+          region: regionOrNull(aws.region) ?? DEFAULT_AWS_CONSOLE_REGION,
+          bucket_name: aws.bucketName.trim() || null,
+          enable_remediation: enableRemediation,
         }),
       },
     );
@@ -376,6 +434,7 @@ export function AwsIntegrationPanel({
         body: JSON.stringify({
           connection_id: connectionId,
           bucket_name: aws.bucketName.trim(),
+          region: regionOrNull(aws.region),
         }),
       },
     );
@@ -396,7 +455,9 @@ export function AwsIntegrationPanel({
         body: JSON.stringify({
           connection_id: connectionId,
           bucket_name: aws.bucketName.trim(),
+          region: regionOrNull(aws.region),
           ...knownTagPayload(),
+          ...applySelection,
         }),
       },
     );
@@ -486,16 +547,32 @@ export function AwsIntegrationPanel({
         <p className="mt-2 text-sm leading-6 text-[var(--color-muted)]">
           이 작업은 실제 S3 버킷의 기본 암호화, Public Access Block, HTTPS 강제 bucket policy를 변경할 수 있습니다. 운영 버킷에서는 변경 범위와 권한을 먼저 확인하세요.
         </p>
-        <TextList
-          title="변경 또는 확인 예정 항목"
-          items={[
-            "기본 서버 측 암호화 설정",
-            "Public Access Block 설정",
-            "aws:SecureTransport=false 요청 거부 bucket policy",
-            "이미 알고 있는 data_type, contains_sensitive_data, uses_processor 태그 값",
-          ]}
-          compact
-        />
+        <fieldset className="mt-4 space-y-3">
+          <legend className="text-sm font-semibold text-[var(--color-ink)]">
+            적용할 항목 선택
+          </legend>
+          {applyOptionLabels.map(([key, label, description]) => (
+            <label key={key} className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={applySelection[key]}
+                onChange={(event) =>
+                  setApplySelection((current) => ({
+                    ...current,
+                    [key]: event.target.checked,
+                  }))
+                }
+                className="mt-1"
+              />
+              <span>
+                <span className="font-semibold text-[var(--color-ink)]">{label}</span>
+                <span className="block text-xs leading-5 text-[var(--color-muted)]">
+                  {description}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className="mt-5 flex flex-wrap justify-end gap-3">
           <ActionButton
             label="취소"
@@ -503,10 +580,13 @@ export function AwsIntegrationPanel({
             variant="secondary"
           />
           <ActionButton
-            label="버킷 설정 변경"
+            label="선택한 설정 적용"
             onClick={() => void confirmApplyRecommendedSettings()}
             active={aws.activeAction === "apply"}
-            disabled={aws.activeAction !== null}
+            disabled={
+              aws.activeAction !== null
+              || !Object.values(applySelection).some(Boolean)
+            }
           />
         </div>
       </div>
@@ -667,6 +747,16 @@ export function AwsIntegrationPanel({
                 className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
               />
             </label>
+            <label className="block text-sm font-semibold text-[var(--color-ink)]">
+              Region optional
+              <input
+                value={aws.region}
+                onChange={(event) => aws.setRegion(event.target.value)}
+                placeholder="ap-northeast-2"
+                autoComplete="off"
+                className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+              />
+            </label>
           </div>
           <div className="flex flex-wrap gap-3">
             <ActionButton
@@ -707,6 +797,26 @@ export function AwsIntegrationPanel({
               onChange={(event) => aws.setConnectionName(event.target.value)}
               className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
             />
+          </label>
+          <label className="block text-sm font-semibold text-[var(--color-ink)]">
+            검사할 S3 Bucket Name
+            <input
+              value={aws.bucketName}
+              onChange={(event) => aws.setBucketName(event.target.value)}
+              placeholder="CloudFormation DemoBucketArn에 자동 입력됩니다"
+              className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
+            />
+          </label>
+          <label className="flex items-start gap-2 text-sm text-[var(--color-muted)]">
+            <input
+              type="checkbox"
+              checked={enableRemediation}
+              onChange={(event) => setEnableRemediation(event.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              권장 설정 적용 권한도 부여 (EnableRemediation=true). 체크하지 않으면 역할은 읽기 전용이며 권장 설정 적용은 실패합니다.
+            </span>
           </label>
           <div className="flex flex-wrap gap-3">
             <ActionButton
@@ -754,16 +864,6 @@ export function AwsIntegrationPanel({
                 />
               </div>
             </div>
-          ) : null}
-          {roleConnected ? (
-            <label className="block text-sm font-semibold text-[var(--color-ink)]">
-              S3 Bucket Name
-              <input
-                value={aws.bucketName}
-                onChange={(event) => aws.setBucketName(event.target.value)}
-                className="mt-2 w-full rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-accent)]"
-              />
-            </label>
           ) : null}
           {roleConnected ? (
             <div className="flex flex-wrap gap-3">

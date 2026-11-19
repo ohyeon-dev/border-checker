@@ -172,6 +172,55 @@ export function buildPayload(formState: FormState) {
   };
 }
 
+// For endpoints that answer with a document (the printable HTML report)
+// instead of JSON. Errors still come back as JSON with a `detail` string.
+export async function fetchText(path: string, init?: RequestInit): Promise<string> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    let detail = "요청에 실패했습니다.";
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (typeof body.detail === "string" && body.detail) {
+        detail = body.detail;
+      }
+    } catch {}
+    throw new Error(detail);
+  }
+
+  return await response.text();
+}
+
+// Print an HTML document without opening a new window. The frame is
+// sandboxed without "allow-scripts", so the document cannot run code even if
+// it contained any; the browser's print dialog offers "Save as PDF".
+export function printHtmlDocument(html: string) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.position = "fixed";
+  frame.style.right = "0";
+  frame.style.bottom = "0";
+  frame.style.width = "0";
+  frame.style.height = "0";
+  frame.style.border = "0";
+  frame.onload = () => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    // Keep the frame while the print dialog is open, then clean up.
+    window.setTimeout(() => frame.remove(), 60_000);
+  };
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+}
+
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,

@@ -81,8 +81,23 @@ export type AwsS3CheckResponse = {
   normalized_aws_data: JsonObject;
   missing_items: string[];
   warnings: string[];
+  applied_changes?: string[];
   evidence: JsonObject[];
   raw_discovery: JsonObject;
+  // Id of the check result kept on the server. Sent with /evaluate so the
+  // backend uses the facts it read itself instead of the values in the request.
+  cloud_evidence_id?: string | null;
+  cloud_evidence_expires_at?: string | null;
+};
+
+export type CloudEvidenceSummary = {
+  evidence_id: string;
+  provider: string;
+  resource_id: string;
+  source: string;
+  checked_at: string;
+  verified_fields: string[];
+  overridden_fields: string[];
 };
 
 export type PackDetail = {
@@ -162,6 +177,7 @@ export type EvaluationResult = {
     }>;
   };
   merged_input: JsonObject;
+  cloud_evidence?: CloudEvidenceSummary | null;
 };
 
 export const decisionMeta: Record<

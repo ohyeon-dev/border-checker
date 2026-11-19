@@ -54,6 +54,16 @@ class EvaluationTraceResponse(BaseModel):
     rule_results: List[EvaluationTraceRuleResponse]
 
 
+class CloudEvidenceResponse(BaseModel):
+    evidence_id: str
+    provider: str
+    resource_id: str
+    source: str
+    checked_at: str
+    verified_fields: List[str]
+    overridden_fields: List[str]
+
+
 class FinalEvaluationResponse(BaseModel):
     final_decision: DecisionGrade
     summary: str
@@ -66,3 +76,4 @@ class FinalEvaluationResponse(BaseModel):
     pack_info: PackInfoResponse
     evaluation_trace: EvaluationTraceResponse
     merged_input: Dict[str, Any]
+    cloud_evidence: Optional[CloudEvidenceResponse] = None

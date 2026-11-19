@@ -11,7 +11,12 @@ import type {
   GuidedFormState,
   PackUiDefinition,
 } from "./guided-pack-types";
-import { buildErrorMessage, fetchJson } from "./workspace-runtime";
+import {
+  buildErrorMessage,
+  fetchJson,
+  fetchText,
+  printHtmlDocument,
+} from "./workspace-runtime";
 import type {
   DecisionGrade,
   EvaluationResult,
@@ -76,11 +81,12 @@ const regionOptions: FieldOption[] = [
   { value: "tw-taipei-dc", label: "Taipei DC · tw-taipei-dc", description: "Taiwan data center." },
   { value: "sa-east-1", label: "Sao Paulo · sa-east-1", description: "Brazil AWS region." },
   { value: "br-sao-paulo-dc", label: "Sao Paulo DC · br-sao-paulo-dc", description: "Brazil data center." },
-  { value: "us-east-1", label: "N. Virginia · us-east-1", description: "Unmapped example region." },
-  { value: "us-west-2", label: "Oregon · us-west-2", description: "Unmapped example region." },
-  { value: "ap-northeast-1", label: "Tokyo · ap-northeast-1", description: "Unmapped example region." },
-  { value: "ap-southeast-1", label: "Singapore · ap-southeast-1", description: "Unmapped example region." },
-  { value: "ca-central-1", label: "Canada · ca-central-1", description: "Unmapped example region." },
+  { value: "us-east-1", label: "N. Virginia · us-east-1", description: "United States AWS region." },
+  { value: "us-west-2", label: "Oregon · us-west-2", description: "United States AWS region." },
+  { value: "ap-northeast-1", label: "Tokyo · ap-northeast-1", description: "Japan AWS region." },
+  { value: "ap-southeast-1", label: "Singapore · ap-southeast-1", description: "Singapore AWS region." },
+  { value: "ap-southeast-2", label: "Sydney · ap-southeast-2", description: "Australia AWS region." },
+  { value: "ca-central-1", label: "Canada · ca-central-1", description: "Canada AWS region." },
 ];
 
 const dataTypeOptions: FieldOption[] = [
@@ -482,7 +488,7 @@ function ScenarioSetup({
         </h1>
         <p className="max-w-3xl text-sm leading-7 text-[var(--color-muted)]">
           기본 평가는 데이터가 나가는 출발국의 국외이전 규제를 기준으로 수행합니다.
-          도착국 법제는 기본 평가 대상이 아니지만, 비교 검토가 필요한 경우 추가 법제를 선택할 수 있습니다.
+          도착국이 지원 법제에 해당하면 수신국 검토 대상으로 자동 추가되며, 필요한 경우 다른 법제도 직접 선택할 수 있습니다.
         </p>
       </div>
 
@@ -852,6 +858,11 @@ function PackResultCard({
         <p className="mt-3 text-sm leading-7 text-[var(--color-muted)]">
           {decisionReasonLead[result.final_decision]}
         </p>
+        <p className="mt-2 text-xs leading-6 text-[var(--color-muted)]">
+          {result.cloud_evidence
+            ? `클라우드 사실: 서버가 직접 조회한 값 사용 (${result.cloud_evidence.resource_id}, ${result.cloud_evidence.verified_fields.length}개 항목)`
+            : "클라우드 사실: 입력된 값 사용 (서버 조회로 검증되지 않음)"}
+        </p>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <TextList
             title="핵심 사유"
@@ -978,6 +989,11 @@ function GuidedFlowContent() {
   const cloudAppliedFields = aws.isAwsConnected
     ? getCloudAppliedFieldKeysForPack(selectedPackId, aws.discoveredValues)
     : [];
+  // Id of the bucket check stored on the server. With it the backend uses
+  // the cloud facts it read itself, not the copies held in this browser.
+  const cloudEvidenceId =
+    (aws.isAwsConnected ? aws.lastCheckResult?.cloud_evidence_id : null) ??
+    undefined;
   const visibleFields = hideCloudAppliedFields(
     collectVisibleStepFields(packDefinition, formState, stepIndex),
     cloudAppliedFields,
@@ -1027,9 +1043,24 @@ function GuidedFlowContent() {
             String(parsedState.current_region ?? ""),
           );
           const bootPackId = bootDetectedPackId ?? "gdpr";
+          // Restore the recipient-law pack for a saved destination too, so a
+          // page reload does not silently drop the recipient-side review.
+          const bootRecipientPackId = detectPackForRegion(
+            String(parsedState.target_region ?? ""),
+          );
+          const restoreRecipient =
+            bootRecipientPackId !== null && bootRecipientPackId !== bootPackId;
           setPackSummaries(supportedSummaries);
           setSelectedPackId(bootPackId);
-          setFormState(mergeDefaultsForPack(bootPackId, parsedState));
+          setFormState({
+            ...(restoreRecipient && bootRecipientPackId
+              ? PACK_UI_DEFINITIONS[bootRecipientPackId].defaultState
+              : {}),
+            ...mergeDefaultsForPack(bootPackId, parsedState),
+          });
+          if (restoreRecipient && bootRecipientPackId) {
+            setComparisonPackIds([bootRecipientPackId]);
+          }
           setStorageReady(true);
         }
       } catch (error) {
@@ -1093,10 +1124,28 @@ function GuidedFlowContent() {
       setSelectedPackId(nextDetectedPackId);
     }
 
+    // Sender + recipient review: when the destination falls under another
+    // supported law, add that pack to the comparison set automatically.
+    const recipientPackId =
+      key === "target_region" ? detectPackForRegion(value) : null;
+    const primaryPackId = nextDetectedPackId ?? selectedPackId;
+    if (recipientPackId && recipientPackId !== primaryPackId) {
+      setComparisonPackIds((current) =>
+        current.includes(recipientPackId) ? current : [...current, recipientPackId],
+      );
+      setComparisonOpen(true);
+      setStatusMessage(
+        `도착지 법제(${primaryPackLabel[recipientPackId]})를 수신국 검토 대상으로 자동 추가했습니다.`,
+      );
+    }
+
     setFormState((current) => {
       const next = {
         ...(nextDetectedPackId
           ? PACK_UI_DEFINITIONS[nextDetectedPackId].defaultState
+          : {}),
+        ...(recipientPackId && recipientPackId !== primaryPackId
+          ? PACK_UI_DEFINITIONS[recipientPackId].defaultState
           : {}),
         ...current,
         [key]: value,
@@ -1274,6 +1323,14 @@ function GuidedFlowContent() {
     setStepIndex(0);
   }
 
+  // Switch the question flow to one of the evaluated packs without dropping
+  // the other packs (e.g. the sender pack) from the next evaluation.
+  function focusPackForEditing(packId: PackId) {
+    const evaluatedPackIds = selectedPackIds;
+    changeManualPack(packId);
+    setComparisonPackIds(evaluatedPackIds.filter((item) => item !== packId));
+  }
+
   function toggleComparisonPack(packId: PackId) {
     if (packId === selectedPackId) {
       return;
@@ -1293,7 +1350,11 @@ function GuidedFlowContent() {
     setIsBusy(true);
     setErrorMessage(null);
 
-    const packIds = selectedPackIds;
+    // Show the sender (origin) law first, then recipient/comparison packs.
+    const packIds =
+      detectedPackId && selectedPackIds.includes(detectedPackId)
+        ? [detectedPackId, ...selectedPackIds.filter((id) => id !== detectedPackId)]
+        : selectedPackIds;
     const results = await Promise.all(
       packIds.map(async (packId): Promise<PackEvaluationResult> => {
         const definition = PACK_UI_DEFINITIONS[packId];
@@ -1315,6 +1376,7 @@ function GuidedFlowContent() {
             body: JSON.stringify({
               pack_id: packId,
               ...definition.buildPayload(formState),
+              cloud_evidence_id: cloudEvidenceId,
             }),
           });
 
@@ -1339,6 +1401,38 @@ function GuidedFlowContent() {
     setScreenMode("result");
     setStatusMessage("평가가 완료되었습니다. 법제별 결과 카드를 따로 확인하세요.");
     setIsBusy(false);
+  }
+
+  // The report is rendered by the backend from a fresh evaluation of the
+  // current answers; the browser only prints it (print dialog -> "PDF로 저장").
+  async function printReport() {
+    const packIds = evaluationResults
+      .filter((item) => item.status === "success")
+      .map((item) => item.packId as PackId);
+    if (packIds.length === 0) {
+      return;
+    }
+
+    setIsBusy(true);
+    setErrorMessage(null);
+    try {
+      const html = await fetchText("/api/v1/report", {
+        method: "POST",
+        body: JSON.stringify({
+          evaluations: packIds.map((packId) => ({
+            pack_id: packId,
+            ...PACK_UI_DEFINITIONS[packId].buildPayload(formState),
+          })),
+          cloud_evidence_id: cloudEvidenceId,
+        }),
+      });
+      printHtmlDocument(html);
+      setStatusMessage("보고서를 만들었습니다. 인쇄 창에서 'PDF로 저장'을 선택하면 파일로 받을 수 있습니다.");
+    } catch (error) {
+      setErrorMessage(buildErrorMessage(error));
+    } finally {
+      setIsBusy(false);
+    }
   }
 
   return (
@@ -1647,17 +1741,32 @@ function GuidedFlowContent() {
                   />
                 </div>
 
+                <div className="flex flex-wrap items-center gap-3">
+                  <ActionButton
+                    label="보고서 인쇄 / PDF 저장"
+                    onClick={() => void printReport()}
+                    disabled={
+                      isBusy ||
+                      !evaluationResults.some((item) => item.status === "success")
+                    }
+                    variant="secondary"
+                  />
+                  <span className="text-xs text-[var(--color-muted)]">
+                    서버가 현재 입력으로 다시 평가해 보고서를 만듭니다. 인쇄 창에서 &apos;PDF로 저장&apos;을 선택하세요.
+                  </span>
+                </div>
+
                 <div className="grid gap-5">
                   {evaluationResults.map((packResult) => (
                     <PackResultCard
                       key={packResult.packId}
                       packResult={packResult}
                       onReview={() => {
-                        changeManualPack(packResult.packId as PackId);
+                        focusPackForEditing(packResult.packId as PackId);
                         setScreenMode("review");
                       }}
                       onGoToQuestions={() => {
-                        changeManualPack(packResult.packId as PackId);
+                        focusPackForEditing(packResult.packId as PackId);
                         setStepIndex(0);
                         setScreenMode("step");
                       }}
