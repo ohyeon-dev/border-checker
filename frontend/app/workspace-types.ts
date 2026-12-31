@@ -35,6 +35,8 @@ export type PackSummary = {
   supported_decisions: DecisionGrade[];
   covered_categories: string[];
   disclaimer: string;
+  countries?: string[];
+  regions?: string[];
 };
 
 export type MergeResponse = {

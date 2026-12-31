@@ -436,6 +436,13 @@ function isGdprCrossBorderContext(state: GuidedFormState) {
     && !euRegionOptions.some((option) => option.value === state.target_region);
 }
 
+// The EU adequacy decision for the US (EU-US Data Privacy Framework) covers
+// only recipients certified under the DPF, so a US target needs one more
+// question. The backend reads it as recipient_us_dpf_certified.
+function isGdprUsTarget(state: GuidedFormState) {
+  return state.target_region.startsWith("us-");
+}
+
 function needsGdprElevatedGovernanceQuestions(state: GuidedFormState) {
   return (
     state.contains_sensitive_data === "true"
@@ -515,6 +522,7 @@ const gdprDefaultState: GuidedFormState = {
   dpa_in_place: "unknown",
   processor_sufficient_guarantees: "unknown",
   subprocessor_controls_in_place: "unknown",
+  recipient_us_dpf_certified: "unknown",
   scc_in_place: "unknown",
   bcr_in_place: "unknown",
   other_safeguards_in_place: "unknown",
@@ -615,6 +623,7 @@ const gdprSteps = [
       { key: "dpa_in_place", label: "업체와 개인정보 처리 계약이 있나요?", helper: "DPA 또는 개인정보 처리 위탁/수탁 계약이 있으면 예를 선택하세요.", kind: "segmented", options: yesNoUnknownOptions, visibleIf: (state: GuidedFormState) => state.uses_processor === "true" },
       { key: "processor_sufficient_guarantees", label: "업체의 보안 자료를 확인했나요?", helper: "보안 인증, 개인정보 보호 조항, 감사 자료 등을 확인했나요?", kind: "segmented", options: yesNoUnknownOptions, visibleIf: (state: GuidedFormState) => state.uses_processor === "true" },
       { key: "subprocessor_controls_in_place", label: "하위처리자 통제", helper: "재위탁 또는 재이전 통제가 계약에 반영됐나요?", tooltip: "벤더가 다시 다른 업체를 쓰는 경우 사전 승인, 통지, 감사권 조항을 주로 봅니다.", kind: "segmented", options: yesNoUnknownOptions, visibleIf: (state: GuidedFormState) => state.uses_processor === "true" },
+      { key: "recipient_us_dpf_certified", label: "미국 수령 회사가 DPF 인증을 받았나요?", helper: "EU-미국 데이터 프라이버시 프레임워크(DPF) 인증을 받은 회사로 보내면 적정성 결정으로 보호되는 이전이 됩니다.", tooltip: "dataprivacyframework.gov 의 인증 목록(Data Privacy Framework List)에서 회사 이름으로 확인할 수 있습니다. 인증이 없거나 모르면 표준계약조항 같은 다른 보호조치가 필요합니다.", kind: "segmented", options: yesNoUnknownOptions, visibleIf: isGdprUsTarget },
       { key: "scc_in_place", label: "표준계약조항을 체결했나요?", helper: "EU 밖으로 보낼 때 자주 쓰는 계약 장치입니다.", tooltip: "EU 밖 이전에서 가장 자주 보는 계약형 이전 메커니즘입니다.", kind: "segmented", options: yesNoUnknownOptions, visibleIf: isGdprCrossBorderContext },
       { key: "bcr_in_place", label: "BCR 보유", helper: "그룹 내부 이전용 BCR이 있나요?", tooltip: "같은 기업집단 내부 이전에서 쓰는 승인된 내부 규칙입니다.", kind: "segmented", options: yesNoUnknownOptions, visibleIf: isGdprCrossBorderContext },
       { key: "other_safeguards_in_place", label: "기타 보호조치", helper: "다른 제46조 보호조치가 있나요?", kind: "segmented", options: yesNoUnknownOptions, visibleIf: isGdprCrossBorderContext },
@@ -1182,6 +1191,11 @@ export const PACK_UI_DEFINITIONS: Record<string, PackUiDefinition> = {
           dpa_in_place: toNullableBoolean(state.dpa_in_place),
           processor_sufficient_guarantees: toNullableBoolean(state.processor_sufficient_guarantees),
           subprocessor_controls_in_place: toNullableBoolean(state.subprocessor_controls_in_place),
+          // Only meaningful for a US target; an answer left over from an
+          // earlier US selection must not travel with another region.
+          recipient_us_dpf_certified: isGdprUsTarget(state)
+            ? toNullableBoolean(state.recipient_us_dpf_certified)
+            : null,
           scc_in_place: toNullableBoolean(state.scc_in_place),
           bcr_in_place: toNullableBoolean(state.bcr_in_place),
           other_safeguards_in_place: toNullableBoolean(state.other_safeguards_in_place),
@@ -1222,6 +1236,13 @@ export const PACK_UI_DEFINITIONS: Record<string, PackUiDefinition> = {
       }
       if (isGdprCrossBorderContext(state)) {
         notes.push("EU/EEA 밖 이전으로 보여 SCC/BCR/TIA 같은 이전 장치 질문을 함께 확인합니다.");
+      }
+      if (isGdprUsTarget(state)) {
+        notes.push(
+          state.recipient_us_dpf_certified === "true"
+            ? "미국 수령 회사가 DPF 인증을 받았다면 적정성 결정 경로로 평가합니다. 인증이 유효한지, 이전하는 데이터 종류가 인증 범위에 들어가는지 확인해 두세요."
+            : "미국으로 보내는 경우 수령 회사가 DPF 인증을 받았는지에 따라 판단이 크게 달라집니다.",
+        );
       }
       if (state.contains_sensitive_data === "true") {
         notes.push("민감정보라면 제9조 예외 요건, 보완조치, DPIA 문서를 함께 챙기는 편이 안전합니다.");

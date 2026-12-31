@@ -4,13 +4,23 @@ import { useEffect, useMemo, useState } from "react";
 
 import { AwsIntegrationPanel } from "./aws-integration-panel";
 import { applyCloudDataToFormState } from "./cloud-discovery-panel";
+import { SessionMenu } from "./login-gate";
 import { AwsIntegrationProvider, useAwsIntegration } from "./context/aws-integration-context";
-import { PACK_UI_DEFINITIONS } from "./guided-pack-config";
 import type {
   GuidedField,
   GuidedFormState,
+  PackFormDefinition,
   PackUiDefinition,
 } from "./guided-pack-types";
+import {
+  HAND_WRITTEN_PACK_IDS,
+  cloudFieldMapFor,
+  detectPackForRegion,
+  getPackUi,
+  hasPackUi,
+  listPackIds,
+  registerGeneratedPack,
+} from "./pack-ui-registry";
 import {
   buildErrorMessage,
   fetchJson,
@@ -35,10 +45,12 @@ import {
   SelectField,
   StatusBanner,
   SummaryRow,
+  TextField,
   TextList,
 } from "./workspace-ui";
 
-type PackId = keyof typeof PACK_UI_DEFINITIONS & string;
+// Any pack the UI has a screen for: hand-written or generated at start-up.
+type PackId = string;
 type ScreenMode = "intro" | "step" | "review" | "result";
 
 type PackEvaluationResult = {
@@ -50,7 +62,6 @@ type PackEvaluationResult = {
 };
 
 const FLOW_STORAGE_KEY = "border-checker-guided-flow-v2";
-const PACK_IDS = Object.keys(PACK_UI_DEFINITIONS) as PackId[];
 const CLOUD_DISCOVERY_FIELD_KEYS = [
   "current_region",
   "encryption_at_rest",
@@ -60,13 +71,6 @@ const CLOUD_DISCOVERY_FIELD_KEYS = [
   "contains_sensitive_data",
   "uses_processor",
 ] as const;
-
-const CLOUD_TO_PACK_FIELD_MAP: Record<string, Record<string, string>> = {
-  taiwan: {
-    contains_sensitive_data: "contains_article6_sensitive_data",
-    uses_processor: "uses_commissioned_processor",
-  },
-};
 
 const regionOptions: FieldOption[] = [
   { value: "", label: "Select a region", description: "Choose the source or target location." },
@@ -111,14 +115,6 @@ const subjectRegionOptions: FieldOption[] = [
   { value: "OTHER", label: "Other" },
 ];
 
-const primaryPackLabel: Record<PackId, string> = {
-  gdpr: "EU GDPR",
-  korea_pipa: "Korea PIPA",
-  saudi_pdpl: "Saudi PDPL",
-  taiwan: "Taiwan PDPA",
-  lgpd: "Brazil LGPD",
-};
-
 const decisionRiskLabel: Record<DecisionGrade, string> = {
   deny: "High",
   manual_review: "Medium",
@@ -144,26 +140,20 @@ function isKnownCloudValue(value: unknown) {
   return value !== null && value !== undefined && value !== "";
 }
 
-function detectPackForRegion(region: string): PackId | null {
-  if (!region) {
-    return null;
+// Adds regions that a pack's manifest lists but the fixed list above does not
+// have, so a pack added with JSON only can be chosen on the scenario screen.
+function withPackRegions(options: FieldOption[], summaries: PackSummary[]) {
+  const known = new Set(options.map((option) => option.value));
+  const extra: FieldOption[] = [];
+  for (const summary of summaries) {
+    for (const region of summary.regions ?? []) {
+      if (!known.has(region)) {
+        known.add(region);
+        extra.push({ value: region, label: region, description: `${summary.pack_name} 적용 리전` });
+      }
+    }
   }
-  if (region.startsWith("eu-")) {
-    return "gdpr";
-  }
-  if (region === "ap-northeast-2") {
-    return "korea_pipa";
-  }
-  if (["sa-riyadh-dc", "sa-jeddah-dc", "sa-dammam-dc"].includes(region)) {
-    return "saudi_pdpl";
-  }
-  if (region === "tw-taipei-dc") {
-    return "taiwan";
-  }
-  if (["sa-east-1", "br-sao-paulo-dc"].includes(region)) {
-    return "lgpd";
-  }
-  return null;
+  return [...options, ...extra];
 }
 
 function labelForOption(options: FieldOption[], value: string) {
@@ -175,6 +165,18 @@ function renderField(
   state: GuidedFormState,
   onChange: (key: string, value: string) => void,
 ) {
+  if (field.kind === "text") {
+    return (
+      <TextField
+        label={field.label}
+        helper={field.helper}
+        tooltip={field.tooltip}
+        value={state[field.key] ?? ""}
+        onChange={(value) => onChange(field.key, value)}
+      />
+    );
+  }
+
   if (field.kind === "select") {
     return (
       <SelectField
@@ -236,7 +238,7 @@ function collectVisibleStepFields(
 
 function mapCloudDataForPack(packId: string, normalized: JsonObject) {
   const mapped: JsonObject = { ...normalized };
-  const fieldMap = CLOUD_TO_PACK_FIELD_MAP[packId] ?? {};
+  const fieldMap = cloudFieldMapFor(packId);
 
   for (const [cloudField, packField] of Object.entries(fieldMap)) {
     if (isKnownCloudValue(normalized[cloudField])) {
@@ -253,11 +255,11 @@ function getCloudAppliedFieldKeysForPack(packId: string, normalized: JsonObject)
 
   for (const field of CLOUD_DISCOVERY_FIELD_KEYS) {
     if (isKnownCloudValue(normalized[field])) {
-      fields.add(CLOUD_TO_PACK_FIELD_MAP[packId]?.[field] ?? field);
+      fields.add(cloudFieldMapFor(packId)[field] ?? field);
     }
   }
 
-  for (const field of Object.values(CLOUD_TO_PACK_FIELD_MAP[packId] ?? {})) {
+  for (const field of Object.values(cloudFieldMapFor(packId))) {
     if (isKnownCloudValue(mapped[field])) {
       fields.add(field);
     }
@@ -342,7 +344,7 @@ function buildReviewSections(
 
 function mergeDefaultsForPack(packId: PackId, state: GuidedFormState) {
   return sanitizeDatasetForPack(packId, {
-    ...PACK_UI_DEFINITIONS[packId].defaultState,
+    ...getPackUi(packId).defaultState,
     ...state,
   });
 }
@@ -355,7 +357,7 @@ function normalizePackOrder(primaryPackId: PackId, comparisonPackIds: PackId[]) 
 }
 
 function getDatasetValuesForPack(packId: PackId) {
-  const datasetField = PACK_UI_DEFINITIONS[packId].steps
+  const datasetField = getPackUi(packId).steps
     .flatMap((step) => step.fields)
     .find((field) => field.key === "dataset_name");
 
@@ -372,7 +374,8 @@ function sanitizeDatasetForPack(packId: PackId, state: GuidedFormState) {
   }
 
   const datasetValues = getDatasetValuesForPack(packId);
-  if (datasetValues.has(state.dataset_name)) {
+  // A free-text dataset field (generated questions) has no list to check.
+  if (datasetValues.size === 0 || datasetValues.has(state.dataset_name)) {
     return state;
   }
 
@@ -471,6 +474,7 @@ function ScenarioSetup({
   const selectedSummary = packSummaries.find(
     (pack) => pack.pack_id === selectedPackId,
   );
+  const scenarioRegionOptions = withPackRegions(regionOptions, packSummaries);
   const introMissing = [
     ["current_region", "출발국/현재 데이터센터 위치"],
     ["target_region", "도착국/대상 리전"],
@@ -498,14 +502,14 @@ function ScenarioSetup({
           helper="데이터가 현재 저장되거나 나가는 기준 위치입니다."
           value={formState.current_region ?? ""}
           onChange={(value) => onFieldChange("current_region", value)}
-          options={regionOptions}
+          options={scenarioRegionOptions}
         />
         <SelectField
           label="도착국/대상 리전"
           helper="데이터가 이전되거나 복제될 대상 위치입니다."
           value={formState.target_region ?? ""}
           onChange={(value) => onFieldChange("target_region", value)}
-          options={regionOptions}
+          options={scenarioRegionOptions}
         />
         <SelectField
           label="데이터 유형"
@@ -527,15 +531,15 @@ function ScenarioSetup({
         <div className="grid gap-4 sm:grid-cols-3">
           <MetricCard
             label="출발 위치"
-            value={formState.current_region ? labelForOption(regionOptions, formState.current_region) : "Not selected"}
+            value={formState.current_region ? labelForOption(scenarioRegionOptions, formState.current_region) : "Not selected"}
           />
           <MetricCard
             label="대상 위치"
-            value={formState.target_region ? labelForOption(regionOptions, formState.target_region) : "Not selected"}
+            value={formState.target_region ? labelForOption(scenarioRegionOptions, formState.target_region) : "Not selected"}
           />
           <MetricCard
             label="자동 적용 법제"
-            value={detectedPackId ? primaryPackLabel[detectedPackId] : "직접 선택 필요"}
+            value={detectedPackId ? getPackUi(detectedPackId).label : "직접 선택 필요"}
           />
         </div>
         <p className="mt-4 text-sm leading-7 text-[var(--color-muted)]">
@@ -549,10 +553,10 @@ function ScenarioSetup({
               helper="매핑되지 않는 리전입니다. 기본 평가에 사용할 법제를 선택하세요."
               value={selectedPackId}
               onChange={(value) => onManualPackChange(value as PackId)}
-              options={PACK_IDS.map((packId) => ({
+              options={listPackIds().map((packId) => ({
                 value: packId,
-                label: primaryPackLabel[packId],
-                description: PACK_UI_DEFINITIONS[packId].subtitle,
+                label: getPackUi(packId).label,
+                description: getPackUi(packId).subtitle,
               }))}
             />
           </div>
@@ -580,7 +584,7 @@ function ScenarioSetup({
 
         {comparisonOpen ? (
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {PACK_IDS.map((packId) => {
+            {listPackIds().map((packId) => {
               const isPrimary = packId === selectedPackId;
               const checked = selectedPackIds.includes(packId);
               return (
@@ -602,11 +606,11 @@ function ScenarioSetup({
                     />
                     <span>
                       <span className="block font-semibold text-[var(--color-ink)]">
-                        {primaryPackLabel[packId]}
+                        {getPackUi(packId).label}
                         {isPrimary ? " · 기본 평가" : ""}
                       </span>
                       <span className="mt-1 block leading-6 text-[var(--color-muted)]">
-                        {PACK_UI_DEFINITIONS[packId].subtitle}
+                        {getPackUi(packId).subtitle}
                       </span>
                     </span>
                   </span>
@@ -618,7 +622,7 @@ function ScenarioSetup({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <MetricCard label="선택된 적용 법제" value={PACK_UI_DEFINITIONS[selectedPackId].label} />
+        <MetricCard label="선택된 적용 법제" value={getPackUi(selectedPackId).label} />
         <MetricCard label="비교 평가 수" value={`${selectedPackIds.length}개`} />
         <MetricCard
           label="규칙 수"
@@ -967,7 +971,7 @@ function GuidedFlowContent() {
   const [comparisonPackIds, setComparisonPackIds] = useState<PackId[]>([]);
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const [formState, setFormState] = useState<GuidedFormState>(
-    PACK_UI_DEFINITIONS.gdpr.defaultState,
+    getPackUi("gdpr").defaultState,
   );
   const [screenMode, setScreenMode] = useState<ScreenMode>("intro");
   const [stepIndex, setStepIndex] = useState(0);
@@ -984,7 +988,7 @@ function GuidedFlowContent() {
     () => normalizePackOrder(selectedPackId, comparisonPackIds),
     [comparisonPackIds, selectedPackId],
   );
-  const packDefinition = PACK_UI_DEFINITIONS[selectedPackId];
+  const packDefinition = getPackUi(selectedPackId);
   const currentStep = packDefinition.steps[stepIndex];
   const cloudAppliedFields = aws.isAwsConnected
     ? getCloudAppliedFieldKeysForPack(selectedPackId, aws.discoveredValues)
@@ -1030,9 +1034,22 @@ function GuidedFlowContent() {
     async function bootstrap() {
       try {
         const summaries = await fetchJson<PackSummary[]>("/api/v1/packs");
-        const supportedSummaries = summaries.filter(
-          (pack) => pack.pack_id in PACK_UI_DEFINITIONS,
+        // Packs without a hand-written screen get questions generated from
+        // their input schema. A pack whose form cannot be loaded is left out.
+        const generatedForms = await Promise.all(
+          summaries
+            .filter((pack) => !HAND_WRITTEN_PACK_IDS.includes(pack.pack_id))
+            .map((pack) =>
+              fetchJson<PackFormDefinition>(`/api/v1/packs/${pack.pack_id}/form`).catch(() => null),
+            ),
         );
+        const packRegionOptions = withPackRegions(regionOptions, summaries);
+        for (const form of generatedForms) {
+          if (form) {
+            registerGeneratedPack(form, packRegionOptions);
+          }
+        }
+        const supportedSummaries = summaries.filter((pack) => hasPackUi(pack.pack_id));
         const storedState = window.localStorage.getItem(FLOW_STORAGE_KEY);
         const parsedState = storedState
           ? (JSON.parse(storedState) as GuidedFormState)
@@ -1054,7 +1071,7 @@ function GuidedFlowContent() {
           setSelectedPackId(bootPackId);
           setFormState({
             ...(restoreRecipient && bootRecipientPackId
-              ? PACK_UI_DEFINITIONS[bootRecipientPackId].defaultState
+              ? getPackUi(bootRecipientPackId).defaultState
               : {}),
             ...mergeDefaultsForPack(bootPackId, parsedState),
           });
@@ -1135,17 +1152,17 @@ function GuidedFlowContent() {
       );
       setComparisonOpen(true);
       setStatusMessage(
-        `도착지 법제(${primaryPackLabel[recipientPackId]})를 수신국 검토 대상으로 자동 추가했습니다.`,
+        `도착지 법제(${getPackUi(recipientPackId).label})를 수신국 검토 대상으로 자동 추가했습니다.`,
       );
     }
 
     setFormState((current) => {
       const next = {
         ...(nextDetectedPackId
-          ? PACK_UI_DEFINITIONS[nextDetectedPackId].defaultState
+          ? getPackUi(nextDetectedPackId).defaultState
           : {}),
         ...(recipientPackId && recipientPackId !== primaryPackId
-          ? PACK_UI_DEFINITIONS[recipientPackId].defaultState
+          ? getPackUi(recipientPackId).defaultState
           : {}),
         ...current,
         [key]: value,
@@ -1261,7 +1278,7 @@ function GuidedFlowContent() {
   function resetFlow() {
     window.localStorage.removeItem(FLOW_STORAGE_KEY);
     const detectedDefault = detectedPackId ?? selectedPackId;
-    setFormState({ ...PACK_UI_DEFINITIONS[detectedDefault].defaultState });
+    setFormState({ ...getPackUi(detectedDefault).defaultState });
     setComparisonPackIds([]);
     setComparisonOpen(false);
     setStepIndex(0);
@@ -1274,12 +1291,12 @@ function GuidedFlowContent() {
   function clearAwsAppliedFormValues() {
     setFormState((current) => {
       const next = { ...current };
-      for (const packId of PACK_IDS) {
-        const definition = PACK_UI_DEFINITIONS[packId];
+      for (const packId of listPackIds()) {
+        const definition = getPackUi(packId);
         for (const key of CLOUD_DISCOVERY_FIELD_KEYS) {
           next[key] = definition.defaultState[key] ?? "";
         }
-        for (const key of Object.values(CLOUD_TO_PACK_FIELD_MAP[packId] ?? {})) {
+        for (const key of Object.values(cloudFieldMapFor(packId))) {
           next[key] = definition.defaultState[key] ?? "";
         }
       }
@@ -1300,11 +1317,11 @@ function GuidedFlowContent() {
     setFormState((current) => {
       let next = {
         ...(detectedFromAws
-          ? PACK_UI_DEFINITIONS[detectedFromAws].defaultState
+          ? getPackUi(detectedFromAws).defaultState
           : {}),
         ...current,
       };
-      for (const packId of PACK_IDS) {
+      for (const packId of listPackIds()) {
         next = applyCloudDataToFormState(
           next,
           mapCloudDataForPack(packId, normalized),
@@ -1341,7 +1358,7 @@ function GuidedFlowContent() {
         : [...current, packId],
     );
     setFormState((current) => ({
-      ...PACK_UI_DEFINITIONS[packId].defaultState,
+      ...getPackUi(packId).defaultState,
       ...current,
     }));
   }
@@ -1357,7 +1374,7 @@ function GuidedFlowContent() {
         : selectedPackIds;
     const results = await Promise.all(
       packIds.map(async (packId): Promise<PackEvaluationResult> => {
-        const definition = PACK_UI_DEFINITIONS[packId];
+        const definition = getPackUi(packId);
         const label = definition.label;
         const missing = definition.validate(formState);
 
@@ -1421,7 +1438,7 @@ function GuidedFlowContent() {
         body: JSON.stringify({
           evaluations: packIds.map((packId) => ({
             pack_id: packId,
-            ...PACK_UI_DEFINITIONS[packId].buildPayload(formState),
+            ...getPackUi(packId).buildPayload(formState),
           })),
           cloud_evidence_id: cloudEvidenceId,
         }),
@@ -1447,15 +1464,18 @@ function GuidedFlowContent() {
               Guided transfer assessment
             </span>
           </div>
-          {screenMode !== "intro" ? (
-            <button
-              type="button"
-              onClick={() => setScreenMode("intro")}
-              className="text-sm font-medium text-[var(--color-accent)] underline-offset-4 hover:underline"
-            >
-              시나리오 설정으로 돌아가기
-            </button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-4">
+            {screenMode !== "intro" ? (
+              <button
+                type="button"
+                onClick={() => setScreenMode("intro")}
+                className="text-sm font-medium text-[var(--color-accent)] underline-offset-4 hover:underline"
+              >
+                시나리오 설정으로 돌아가기
+              </button>
+            ) : null}
+            <SessionMenu />
+          </div>
         </header>
 
         <AwsSessionArea
@@ -1486,7 +1506,7 @@ function GuidedFlowContent() {
                   setStepIndex(0);
                   setScreenMode("step");
                   setStatusMessage(
-                    `${PACK_UI_DEFINITIONS[selectedPackId].label} 질문을 시작합니다. AWS에서 자동 입력된 기술 항목은 숨겨집니다.`,
+                    `${getPackUi(selectedPackId).label} 질문을 시작합니다. AWS에서 자동 입력된 기술 항목은 숨겨집니다.`,
                   );
                 }}
                 onReset={resetFlow}

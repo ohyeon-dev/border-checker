@@ -4,6 +4,7 @@ import {
   requiredFormKeys,
 } from "./workspace-form-config";
 import type { FieldOption, FormState, JsonObject } from "./workspace-types";
+import { authorizationHeader, endSession } from "./auth-session";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
@@ -172,13 +173,16 @@ export function buildPayload(formState: FormState) {
   };
 }
 
-// For endpoints that answer with a document (the printable HTML report)
-// instead of JSON. Errors still come back as JSON with a `detail` string.
-export async function fetchText(path: string, init?: RequestInit): Promise<string> {
+// Every API call goes through here: adds the access token and turns error
+// answers into an Error with the server's `detail` message. A 401 means the
+// login expired or was revoked, so the session is dropped and the login
+// screen comes back.
+async function apiRequest(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authorizationHeader(),
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
@@ -192,10 +196,19 @@ export async function fetchText(path: string, init?: RequestInit): Promise<strin
         detail = body.detail;
       }
     } catch {}
+    if (response.status === 401 && path !== "/api/v1/auth/login") {
+      endSession();
+    }
     throw new Error(detail);
   }
 
-  return await response.text();
+  return response;
+}
+
+// For endpoints that answer with a document (the printable HTML report)
+// instead of JSON. Errors still come back as JSON with a `detail` string.
+export async function fetchText(path: string, init?: RequestInit): Promise<string> {
+  return await (await apiRequest(path, init)).text();
 }
 
 // Print an HTML document without opening a new window. The frame is
@@ -222,25 +235,5 @@ export function printHtmlDocument(html: string) {
 }
 
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    let detail = "요청에 실패했습니다.";
-    try {
-      const body = (await response.json()) as { detail?: string };
-      if (body.detail) {
-        detail = body.detail;
-      }
-    } catch {}
-    throw new Error(detail);
-  }
-
-  return (await response.json()) as T;
+  return (await (await apiRequest(path, init)).json()) as T;
 }

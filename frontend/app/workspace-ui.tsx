@@ -544,6 +544,47 @@ export function SelectField({
   );
 }
 
+export function TextField({
+  label,
+  helper,
+  tooltip,
+  value,
+  onChange,
+  type = "text",
+  autoComplete,
+}: {
+  label: string;
+  helper: string;
+  tooltip?: string;
+  value: string;
+  onChange: (value: string) => void;
+  type?: "text" | "password";
+  autoComplete?: string;
+}) {
+  const inputId = useId();
+
+  return (
+    <div className="block">
+      <label
+        htmlFor={inputId}
+        className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]"
+      >
+        {label}
+        {tooltip ? <HelpTooltip content={tooltip} /> : null}
+      </label>
+      <span className="mt-1 block text-sm text-[var(--color-muted)]">{helper}</span>
+      <input
+        id={inputId}
+        type={type}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-3 w-full rounded-lg border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-ink)] outline-none transition focus:border-[var(--color-accent)] focus:ring-4 focus:ring-[var(--color-accent-soft)]"
+      />
+    </div>
+  );
+}
+
 export function SegmentedField({
   label,
   helper,
@@ -559,20 +600,25 @@ export function SegmentedField({
   onChange: (value: string) => void;
   options: FieldOption[];
 }) {
+  const labelId = useId();
+
   return (
     <div>
       <div className="flex items-center gap-2">
-        <p className="text-sm font-semibold text-[var(--color-ink)]">{label}</p>
+        <p id={labelId} className="text-sm font-semibold text-[var(--color-ink)]">
+          {label}
+        </p>
         {tooltip ? <HelpTooltip content={tooltip} /> : null}
       </div>
       <p className="mt-1 text-sm text-[var(--color-muted)]">{helper}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div role="group" aria-labelledby={labelId} className="mt-3 flex flex-wrap gap-2">
         {options.map((option) => {
           const isActive = option.value === value;
           return (
             <button
               key={`${label}-${option.value}`}
               type="button"
+              aria-pressed={isActive}
               onClick={() => onChange(option.value)}
               className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
                 isActive

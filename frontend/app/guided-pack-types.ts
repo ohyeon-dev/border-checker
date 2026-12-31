@@ -7,7 +7,7 @@ export type GuidedField = {
   label: string;
   helper: string;
   tooltip?: string;
-  kind: "select" | "segmented";
+  kind: "select" | "segmented" | "text";
   options: FieldOption[];
   required?: boolean;
   visibleIf?: (state: GuidedFormState) => boolean;
@@ -37,4 +37,28 @@ export type PackUiDefinition = {
     label: string;
     value: string;
   }>;
+};
+
+// Questions the backend generates from a pack's input schema
+// (GET /api/v1/packs/{pack_id}/form), for packs without a hand-written screen.
+export type PackFormField = {
+  key: string;
+  label: string;
+  helper: string;
+  kind: "segmented" | "select" | "region" | "text";
+  options: FieldOption[];
+  required: boolean;
+  nullable: boolean;
+  source: "aws" | "policy";
+};
+
+export type PackFormDefinition = {
+  pack_id: string;
+  pack_name: string;
+  jurisdiction: string;
+  description: string;
+  countries: string[];
+  regions: string[];
+  cloud_fact_aliases: Record<string, string>;
+  fields: PackFormField[];
 };
