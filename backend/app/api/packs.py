@@ -3,9 +3,11 @@ from fastapi import APIRouter, HTTPException
 from app.core.errors import internal_error
 from app.schemas.pack import (
     PackDetailResponse,
+    PackFormResponse,
     PackSummaryResponse,
     RuleDetailResponse,
 )
+from app.services.pack_form import build_pack_form
 from app.services.pack_loader import (
     get_all_rules,
     get_pack_detail,
@@ -52,6 +54,16 @@ def get_pack_detail_by_id(pack_id: str):
     try:
         pack_data = load_pack(pack_id=pack_id)
         return get_pack_detail(pack_data)
+    except Exception as e:
+        handle_pack_error(e)
+
+
+@router.get("/{pack_id}/form", response_model=PackFormResponse)
+def get_pack_form(pack_id: str):
+    """Questions generated from the input schema, for packs the UI has no
+    hand-written screen for."""
+    try:
+        return build_pack_form(pack_id)
     except Exception as e:
         handle_pack_error(e)
 

@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.auth import require_user
 from app.core.errors import internal_error
 from app.schemas.merge import MergeRequest, MergeResponse, MergeSampleRequest
 from app.services.evaluation_pipeline import resolve_cloud_evidence
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/v1", tags=["merge"])
 
 
 @router.post("/merge", response_model=MergeResponse)
-def merge_custom_inputs(payload: MergeRequest):
+def merge_custom_inputs(payload: MergeRequest, username: str = Depends(require_user)):
     try:
         schema = load_input_schema(
             pack_id=payload.pack_id,
@@ -24,6 +25,7 @@ def merge_custom_inputs(payload: MergeRequest):
             payload.aws_data,
             payload.policy_data,
             payload.cloud_evidence_id,
+            username,
         )
         merged_input = merge_inputs(
             schema=schema,

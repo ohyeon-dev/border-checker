@@ -484,6 +484,147 @@
       }
     }
   },
+  "derivations": [
+    {
+      "field": "target_country",
+      "expr": {
+        "country_of_region": {
+          "field": "target_region"
+        }
+      }
+    },
+    {
+      "field": "target_country_known",
+      "expr": {
+        "not_null": {
+          "field": "target_country"
+        }
+      }
+    },
+    {
+      "field": "transfer_outside_brazil",
+      "expr": {
+        "if": [
+          {
+            "is_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "const": null
+          },
+          {
+            "neq": [
+              {
+                "field": "target_country"
+              },
+              {
+                "const": "BR"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "field": "lgpd_scope_applies",
+      "expr": {
+        "in": [
+          {
+            "field": "data_subject_connection"
+          },
+          [
+            "BRAZIL_RESIDENT",
+            "COLLECTED_IN_BRAZIL",
+            "OFFER_GOODS_OR_SERVICES_IN_BRAZIL",
+            "PROCESSING_IN_BRAZIL"
+          ]
+        ]
+      }
+    },
+    {
+      "field": "appropriate_transfer_mechanism_available",
+      "expr": {
+        "any": [
+          {
+            "all": [
+              {
+                "is_true": {
+                  "field": "standard_contractual_clauses_in_place"
+                }
+              },
+              {
+                "is_true": {
+                  "field": "standard_contractual_clauses_full_unaltered"
+                }
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "is_true": {
+                  "field": "specific_contractual_clauses_used"
+                }
+              },
+              {
+                "is_true": {
+                  "field": "specific_contractual_clauses_anpd_approved"
+                }
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "is_true": {
+                  "field": "binding_corporate_rules_used"
+                }
+              },
+              {
+                "is_true": {
+                  "field": "binding_corporate_rules_anpd_approved"
+                }
+              }
+            ]
+          },
+          {
+            "is_true": {
+              "field": "certification_or_code_approved"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "baseline_security_controls_ready",
+      "expr": {
+        "all": [
+          {
+            "is_true": {
+              "field": "encryption_at_rest"
+            }
+          },
+          {
+            "is_true": {
+              "field": "encryption_in_transit"
+            }
+          },
+          {
+            "is_true": {
+              "field": "access_control_in_place"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "international_transfer_transparency_required",
+      "expr": {
+        "field": "transfer_outside_brazil"
+      }
+    }
+  ],
   "collection_strategy": {
     "auto_sources": {
       "cloud_config": [

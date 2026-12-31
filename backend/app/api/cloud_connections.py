@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.auth import require_user
 from app.core.errors import upstream_error
 from app.schemas.cloud_connections import (
     AwsConnectionCompleteRequest,
@@ -7,6 +8,7 @@ from app.schemas.cloud_connections import (
     AwsConnectionStartRequest,
     AwsConnectionStartResponse,
 )
+from app.services.audit_log import audited
 from app.services.aws_assume_role_service import test_assume_role
 from app.services.cloud_connections import (
     build_quick_create_url,
@@ -18,11 +20,24 @@ router = APIRouter(prefix="/api/v1/cloud-connections", tags=["cloud-connections"
 
 
 @router.post("/aws/start", response_model=AwsConnectionStartResponse)
-def start_aws_connection(payload: AwsConnectionStartRequest):
-    record = create_aws_connection(
+def start_aws_connection(
+    payload: AwsConnectionStartRequest,
+    username: str = Depends(require_user),
+):
+    with audited(
+        "cloud_connection.start",
+        username,
         connection_name=payload.connection_name,
         region=payload.region,
-    )
+        bucket_name=payload.bucket_name,
+        enable_remediation=payload.enable_remediation,
+    ) as audit:
+        record = create_aws_connection(
+            connection_name=payload.connection_name,
+            region=payload.region,
+            owner=username,
+        )
+        audit["connection_id"] = record["connection_id"]
     return AwsConnectionStartResponse(
         connection_id=record["connection_id"],
         external_id=record["external_id"],
@@ -37,10 +52,24 @@ def start_aws_connection(payload: AwsConnectionStartRequest):
 
 
 @router.post("/aws/complete", response_model=AwsConnectionCompleteResponse)
-def complete_aws_connection(payload: AwsConnectionCompleteRequest):
+def complete_aws_connection(
+    payload: AwsConnectionCompleteRequest,
+    username: str = Depends(require_user),
+):
+    with audited(
+        "cloud_connection.complete",
+        username,
+        connection_id=payload.connection_id,
+        role_arn=payload.role_arn,
+    ):
+        return _complete(payload, username)
+
+
+def _complete(payload: AwsConnectionCompleteRequest, username: str):
     try:
         record = update_connection(
             payload.connection_id,
+            owner=username,
             role_arn=payload.role_arn,
             status="testing",
         )
@@ -50,6 +79,7 @@ def complete_aws_connection(payload: AwsConnectionCompleteRequest):
         )
         update_connection(
             payload.connection_id,
+            owner=username,
             role_arn=payload.role_arn,
             status="connected",
             caller_identity=caller_identity,
@@ -63,12 +93,12 @@ def complete_aws_connection(payload: AwsConnectionCompleteRequest):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except RuntimeError as e:
-        update_connection(payload.connection_id, status="failed")
+        update_connection(payload.connection_id, owner=username, status="failed")
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         # Do not leave the connection stuck in "testing".
         try:
-            update_connection(payload.connection_id, status="failed")
+            update_connection(payload.connection_id, owner=username, status="failed")
         except ValueError:
             pass
         raise upstream_error(

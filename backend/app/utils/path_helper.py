@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -14,7 +15,19 @@ def _resolved_directory(directory: Path) -> Path:
     return directory.resolve()
 
 
+POLICY_PACKS_DIR_ENV = "BORDER_CHECKER_POLICY_PACKS_DIR"
+
+
 def get_policy_packs_root() -> Path:
+    """Folder that holds one sub-folder per policy pack.
+
+    ``BORDER_CHECKER_POLICY_PACKS_DIR`` points the server at a different
+    folder (for example one with an extra in-house pack). The value comes from
+    the server operator, never from a request.
+    """
+    override = os.getenv(POLICY_PACKS_DIR_ENV, "").strip()
+    if override:
+        return Path(override)
     return get_backend_root() / "policy_packs"
 
 

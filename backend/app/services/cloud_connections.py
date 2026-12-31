@@ -7,6 +7,8 @@ from typing import Any, Dict
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from app.services.audit_log import NotOwnedError
+
 
 STORE_PATH = Path(__file__).resolve().parents[2] / "data" / "cloud_connections.json"
 DEFAULT_TEMPLATE_URL = (
@@ -82,11 +84,23 @@ def build_quick_create_url(
     return f"https://{region}.console.aws.amazon.com/cloudformation/home?region={region}#/stacks/quickcreate?{query}"
 
 
-def create_aws_connection(connection_name: str, region: str) -> Dict[str, Any]:
+CONNECTION_NOT_FOUND = "AWS 연결 정보를 찾을 수 없습니다. 연결 시작을 다시 진행해 주세요."
+
+
+def _owned_by(record: Any, owner: str) -> bool:
+    # Records written before login existed have no owner and are reachable by
+    # no one (fail closed). They can be recreated with the connection flow.
+    return isinstance(record, dict) and bool(owner) and record.get("owner") == owner
+
+
+def create_aws_connection(connection_name: str, region: str, *, owner: str) -> Dict[str, Any]:
+    if not owner:
+        raise ValueError("owner is required")
     connection_id = str(uuid4())
     external_id = str(uuid4())
     record = {
         "connection_id": connection_id,
+        "owner": owner,
         "connection_name": connection_name,
         "provider": "aws",
         "region": region,
@@ -103,19 +117,25 @@ def create_aws_connection(connection_name: str, region: str) -> Dict[str, Any]:
     return record
 
 
-def get_connection(connection_id: str) -> Dict[str, Any]:
+def get_connection(connection_id: str, *, owner: str) -> Dict[str, Any]:
+    """Return the caller's connection.
+
+    Someone else's connection gets exactly the same error as a missing one,
+    so a connection id cannot be used to learn that a connection exists.
+    """
     with _STORE_LOCK:
         record = _read_store().get(connection_id)
-    if not record:
-        raise ValueError("AWS 연결 정보를 찾을 수 없습니다. 연결 시작을 다시 진행해 주세요.")
+    if not _owned_by(record, owner):
+        raise (NotOwnedError if record else ValueError)(CONNECTION_NOT_FOUND)
     return record
 
 
-def update_connection(connection_id: str, **updates: Any) -> Dict[str, Any]:
+def update_connection(connection_id: str, *, owner: str, **updates: Any) -> Dict[str, Any]:
+    updates.pop("owner", None)  # ownership never changes
     with _STORE_LOCK:
         store = _read_store()
-        if connection_id not in store:
-            raise ValueError("AWS 연결 정보를 찾을 수 없습니다. 연결 시작을 다시 진행해 주세요.")
+        if not _owned_by(store.get(connection_id), owner):
+            raise (NotOwnedError if connection_id in store else ValueError)(CONNECTION_NOT_FOUND)
         store[connection_id].update(updates)
         store[connection_id]["updated_at"] = _now()
         _write_store(store)

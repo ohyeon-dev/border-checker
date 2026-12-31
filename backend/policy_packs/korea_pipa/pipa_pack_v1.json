@@ -61,6 +61,51 @@
     "자동화된 결정이 권리 또는 의무에 중대한 영향을 미치면 거부권, 설명 요구권, 인적 개입 또는 재처리 절차를 확인하세요.",
     "자동 결과가 allow여도 개인정보 처리방침, 보관기간, 파기 절차, 정보주체 권리 대응 채널은 실제 화면·문서와 대조하세요."
   ],
+  "transfer_wording": {
+    "flag": "transfer_outside_korea",
+    "label": "한국 PIPA",
+    "noun": "국외이전"
+  },
+  "reviewer_checklist": [
+    {
+      "when": {
+        "is_true": {
+          "field": "contains_sensitive_data"
+        }
+      },
+      "text": "민감정보 범위와 처리 필요성, 추가 보호조치 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "transfer_outside_korea"
+        }
+      },
+      "text": "제28조의8 국외이전 허용 경로, 고지 항목, 보호조치와 재이전 통제를 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "uses_processor"
+        }
+      },
+      "text": "위탁문서, 수탁자 공개, 교육·감독과 재위탁 통제 증빙을 확인하세요."
+    },
+    {
+      "when": {
+        "in": [
+          {
+            "field": "final_decision"
+          },
+          [
+            "deny",
+            "manual_review"
+          ]
+        ]
+      },
+      "text": "개인정보 보호책임자 또는 법무 담당자 검토를 거쳐 보완 경로를 확정하세요."
+    }
+  ],
   "sample_scenarios": [
     {
       "scenario_id": "kr-local-processing-secure",

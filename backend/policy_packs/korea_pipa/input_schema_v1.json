@@ -429,6 +429,15 @@
         "required": false,
         "description": "Whether incident and breach response procedures are ready.",
         "example": true
+      },
+      "adequacy_decision_exists": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "required": false,
+        "description": "Deprecated alias kept for inputs saved before pipa_equivalence_recognition_exists existed. Counts as a transfer basis exactly like pipa_equivalence_recognition_exists. New inputs should use that field.",
+        "example": null
       }
     },
     "derived_fields": {
@@ -461,6 +470,115 @@
       }
     }
   },
+  "derivations": [
+    {
+      "field": "target_country",
+      "expr": {
+        "country_of_region": {
+          "field": "target_region"
+        }
+      }
+    },
+    {
+      "field": "target_country_known",
+      "expr": {
+        "not_null": {
+          "field": "target_country"
+        }
+      }
+    },
+    {
+      "field": "transfer_outside_korea",
+      "expr": {
+        "if": [
+          {
+            "is_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "const": null
+          },
+          {
+            "neq": [
+              {
+                "field": "target_country"
+              },
+              {
+                "const": "KR"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "field": "is_third_country_transfer",
+      "expr": {
+        "field": "transfer_outside_korea"
+      }
+    },
+    {
+      "field": "baseline_security_controls_ready",
+      "expr": {
+        "all": [
+          {
+            "is_true": {
+              "field": "encryption_at_rest"
+            }
+          },
+          {
+            "is_true": {
+              "field": "encryption_in_transit"
+            }
+          },
+          {
+            "is_true": {
+              "field": "access_control_in_place"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "pipa_transfer_basis_available",
+      "note": "adequacy_decision_exists is a backward-compatible alias for inputs saved before the PIPA equivalence concept was split from EU GDPR adequacy.",
+      "expr": {
+        "any": [
+          {
+            "is_true": {
+              "field": "separate_consent_for_transfer"
+            }
+          },
+          {
+            "is_true": {
+              "field": "treaty_or_statutory_transfer_basis"
+            }
+          },
+          {
+            "is_true": {
+              "field": "contract_necessity_disclosed_or_notified"
+            }
+          },
+          {
+            "is_true": {
+              "field": "pipa_certified_recipient"
+            }
+          },
+          {
+            "is_true": {
+              "field": "pipa_equivalence_recognition_exists"
+            }
+          },
+          {
+            "is_true": {
+              "field": "adequacy_decision_exists"
+            }
+          }
+        ]
+      }
+    }
+  ],
   "collection_strategy": {
     "auto": "Use cloud and security configuration where possible.",
     "semi_auto": "Use data inventory, tagging, and architecture metadata where available.",

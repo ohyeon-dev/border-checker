@@ -16,6 +16,8 @@ from html import escape
 from typing import Any, Dict, Iterable, List
 
 from app.core.constants import FIELD_LABELS_KO
+from app.services.evaluation_service import field_labels_for
+from app.services.pack_loader import load_pack
 
 DECISION_LABELS = {
     "deny": "거부 (deny)",
@@ -102,14 +104,22 @@ def build_fingerprint(results: List[Dict[str, Any]]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _render_cloud_evidence(result: Dict[str, Any]) -> str:
+def _labels_for_result(result: Dict[str, Any]) -> Dict[str, str]:
+    """Field names for the pack that produced ``result``."""
+    try:
+        return field_labels_for(load_pack(result["pack_info"]["pack_id"]))
+    except (KeyError, FileNotFoundError, ValueError):
+        return FIELD_LABELS_KO
+
+
+def _render_cloud_evidence(result: Dict[str, Any], field_labels: Dict[str, str]) -> str:
     evidence = result.get("cloud_evidence")
     if not evidence:
         return (
             "<p><strong>클라우드 사실 출처:</strong> 요청에 담긴 값 사용 "
             "(서버가 직접 조회해 검증한 값이 아닙니다)</p>"
         )
-    labels = [FIELD_LABELS_KO.get(field, field) for field in evidence["verified_fields"]]
+    labels = [field_labels.get(field, field) for field in evidence["verified_fields"]]
     html = (
         "<p><strong>클라우드 사실 출처:</strong> 서버가 직접 조회한 결과 "
         f"({escape(str(evidence['provider']))} {escape(str(evidence['resource_id']))}, "
@@ -117,7 +127,7 @@ def _render_cloud_evidence(result: Dict[str, Any]) -> str:
         f"<p class=\"meta\">서버 조회값으로 고정된 항목: {escape(', '.join(labels))}</p>"
     )
     if evidence["overridden_fields"]:
-        overridden = [FIELD_LABELS_KO.get(field, field) for field in evidence["overridden_fields"]]
+        overridden = [field_labels.get(field, field) for field in evidence["overridden_fields"]]
         html += (
             "<p class=\"meta\">요청 값이 서버 조회값과 달라 교체된 항목: "
             f"{escape(', '.join(overridden))}</p>"
@@ -129,6 +139,7 @@ def _render_pack(result: Dict[str, Any]) -> str:
     pack = result["pack_info"]
     hints = result["qualitative_review_hints"]
     trace = result["evaluation_trace"]
+    field_labels = _labels_for_result(result)
 
     rule_rows = []
     for rule in result["triggered_rules"]:
@@ -151,7 +162,7 @@ def _render_pack(result: Dict[str, Any]) -> str:
     )
 
     input_rows = "".join(
-        f"<tr><td>{escape(FIELD_LABELS_KO.get(field, field))}<br>"
+        f"<tr><td>{escape(field_labels.get(field, field))}<br>"
         f"<span class=\"mono\">{escape(str(field))}</span></td><td>{_text(value)}</td></tr>"
         for field, value in sorted(result["merged_input"].items())
     )
@@ -163,7 +174,7 @@ def _render_pack(result: Dict[str, Any]) -> str:
         f"관할 {escape(str(pack['jurisdiction']))} · 규칙 {trace['evaluated_rule_count']}개 평가, "
         f"{trace['matched_rule_count']}개 발동</p>"
         f"<p>{escape(str(result['summary']))}</p>"
-        + _render_cloud_evidence(result)
+        + _render_cloud_evidence(result, field_labels)
         + "<h3>발동한 규칙</h3>"
         + rules_table
         + "<h3>필요 조치</h3>"

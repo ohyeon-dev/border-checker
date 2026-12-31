@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,8 @@ class PackSummaryResponse(BaseModel):
     supported_decisions: List[DecisionGrade]
     covered_categories: List[str]
     disclaimer: str
+    countries: List[str] = Field(default_factory=list)
+    regions: List[str] = Field(default_factory=list)
 
 
 class RuleDetailResponse(BaseModel):
@@ -49,3 +51,27 @@ class PackDetailResponse(BaseModel):
     covered_categories: List[str]
     review_guidance: List[str]
     sample_scenarios: List[Dict[str, Any]]
+
+
+class PackFormField(BaseModel):
+    key: str
+    label: str
+    helper: str
+    kind: Literal["segmented", "select", "region", "text"]
+    options: List[Dict[str, str]]
+    required: bool
+    nullable: bool
+    source: Literal["aws", "policy"]
+
+
+class PackFormResponse(BaseModel):
+    """Generated questions for a pack without a hand-written screen."""
+
+    pack_id: str
+    pack_name: str
+    jurisdiction: str
+    description: str
+    countries: List[str]
+    regions: List[str]
+    cloud_fact_aliases: Dict[str, str]
+    fields: List[PackFormField]

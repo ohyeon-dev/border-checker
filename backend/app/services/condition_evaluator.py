@@ -1,10 +1,12 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping, Optional
 
 from app.core.constants import FIELD_LABELS_KO
 
 
-def humanize_field_name(field: str) -> str:
-    return FIELD_LABELS_KO.get(field, field.replace("_", " "))
+def humanize_field_name(field: str, labels: Optional[Mapping[str, str]] = None) -> str:
+    return (labels if labels is not None else FIELD_LABELS_KO).get(
+        field, field.replace("_", " ")
+    )
 
 
 def format_value(value: Any) -> str:
@@ -25,9 +27,10 @@ def build_leaf_result(
     actual: Any,
     matched: bool,
     expectation: str,
+    labels: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
     statement = (
-        f"{humanize_field_name(field)}이(가) {expectation} 조건을 "
+        f"{humanize_field_name(field, labels)}이(가) {expectation} 조건을 "
         f"{'충족' if matched else '충족하지 않음'}"
         f" (현재 값: {format_value(actual)})"
     )
@@ -41,7 +44,13 @@ def build_leaf_result(
 def evaluate_condition_with_trace(
     condition: Dict[str, Any],
     context: Dict[str, Any],
+    labels: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
+    """Evaluate a rule's ``when`` condition and explain why it (did not) match.
+
+    ``labels`` maps field names to the Korean names used in the explanation
+    (the shared ``FIELD_LABELS_KO`` plus the pack's own ``field_labels``).
+    """
     if not condition:
         return {
             "matched": True,
@@ -50,7 +59,7 @@ def evaluate_condition_with_trace(
         }
 
     if "all" in condition:
-        sub_results = [evaluate_condition_with_trace(sub, context) for sub in condition["all"]]
+        sub_results = [evaluate_condition_with_trace(sub, context, labels) for sub in condition["all"]]
         matched = all(result["matched"] for result in sub_results)
         facts: List[str] = []
         unmet_facts: List[str] = []
@@ -66,7 +75,7 @@ def evaluate_condition_with_trace(
         }
 
     if "any" in condition:
-        sub_results = [evaluate_condition_with_trace(sub, context) for sub in condition["any"]]
+        sub_results = [evaluate_condition_with_trace(sub, context, labels) for sub in condition["any"]]
         matched_results = [result for result in sub_results if result["matched"]]
         matched = len(matched_results) > 0
 
@@ -90,7 +99,7 @@ def evaluate_condition_with_trace(
         }
 
     if "not" in condition:
-        sub_result = evaluate_condition_with_trace(condition["not"], context)
+        sub_result = evaluate_condition_with_trace(condition["not"], context, labels)
         matched = not sub_result["matched"]
         statement = "하위 조건이 충족되지 않아 부정 조건이 적용됩니다."
 
@@ -106,6 +115,7 @@ def evaluate_condition_with_trace(
     if "eq" in condition:
         expected = condition["eq"]
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=actual == expected,
@@ -115,6 +125,7 @@ def evaluate_condition_with_trace(
     if "neq" in condition:
         expected = condition["neq"]
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=actual != expected,
@@ -125,6 +136,7 @@ def evaluate_condition_with_trace(
         allowed_values = condition["in"]
         allowed_text = ", ".join(format_value(item) for item in allowed_values)
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=actual in allowed_values,
@@ -133,6 +145,7 @@ def evaluate_condition_with_trace(
 
     if condition.get("not_null") is True:
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=actual is not None,
@@ -141,6 +154,7 @@ def evaluate_condition_with_trace(
 
     if condition.get("is_null") is True:
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=actual is None,
@@ -149,6 +163,7 @@ def evaluate_condition_with_trace(
 
     if condition.get("truthy") is True:
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=bool(actual) is True,
@@ -157,6 +172,7 @@ def evaluate_condition_with_trace(
 
     if condition.get("falsy") is True:
         return build_leaf_result(
+            labels=labels,
             field=field,
             actual=actual,
             matched=bool(actual) is False,

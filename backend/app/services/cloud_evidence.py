@@ -16,20 +16,14 @@ a normal user answer.
 import os
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
+
+from app.services.audit_log import NotOwnedError
+from app.services.pack_loader import load_input_schema
 
 DEFAULT_TTL_SECONDS = 3600
 MAX_RECORDS = 500
-
-# The cloud layer uses provider-neutral names; some packs name the same fact
-# differently in their input schema.
-PACK_FIELD_ALIASES: Dict[str, Dict[str, str]] = {
-    "taiwan": {
-        "contains_sensitive_data": "contains_article6_sensitive_data",
-        "uses_processor": "uses_commissioned_processor",
-    },
-}
 
 _RECORDS: Dict[str, Dict[str, Any]] = {}
 _LOCK = threading.Lock()
@@ -59,12 +53,17 @@ def store_evidence(
     resource_id: str,
     normalized_data: Dict[str, Any],
     source: str,
+    *,
+    owner: str,
 ) -> Dict[str, Any]:
     """Keep the confirmed facts of one cloud check and return its record."""
+    if not owner:
+        raise ValueError("owner is required")
     now = _now()
     expires = now + timedelta(seconds=_ttl_seconds())
     record = {
         "evidence_id": str(uuid4()),
+        "owner": owner,
         "provider": provider,
         "resource_id": resource_id,
         "source": source,
@@ -87,13 +86,14 @@ def store_evidence(
     return record
 
 
-def get_evidence(evidence_id: str) -> Dict[str, Any]:
+def get_evidence(evidence_id: str, *, owner: Optional[str]) -> Dict[str, Any]:
+    """Return the caller's stored check. Someone else's id looks like a missing one."""
     now = _now()
     with _LOCK:
         _purge_expired(now)
         record = _RECORDS.get(evidence_id)
-    if record is None:
-        raise ValueError(
+    if record is None or not owner or record.get("owner") != owner:
+        raise (NotOwnedError if record is not None else ValueError)(
             "클라우드 검사 결과를 찾을 수 없거나 유효 시간이 지났습니다. 버킷 검사를 다시 실행해 주세요."
         )
     return record
@@ -104,10 +104,20 @@ def clear_evidence() -> None:
         _RECORDS.clear()
 
 
+def cloud_fact_aliases(pack_id: str) -> Dict[str, str]:
+    """Pack field names for cloud facts, from the input schema.
+
+    The cloud layer uses provider-neutral names (``contains_sensitive_data``);
+    a pack whose schema names the same fact differently lists it under
+    ``cloud_fact_aliases``.
+    """
+    return load_input_schema(pack_id).get("cloud_fact_aliases", {})
+
+
 def facts_for_pack(record: Dict[str, Any], pack_id: str) -> Dict[str, Any]:
     """Stored facts, also under the pack-specific field names."""
     facts = dict(record["facts"])
-    for cloud_field, pack_field in PACK_FIELD_ALIASES.get(pack_id, {}).items():
+    for cloud_field, pack_field in cloud_fact_aliases(pack_id).items():
         if cloud_field in record["facts"]:
             facts[pack_field] = record["facts"][cloud_field]
     return facts

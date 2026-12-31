@@ -76,8 +76,18 @@ OptionalBucketName = Annotated[Optional[BucketName], BeforeValidator(_blank_to_n
 OptionalTagValue = Annotated[Optional[TagValue], BeforeValidator(_blank_to_none)]
 
 
+# The CloudFormation template names the role "BorderCheckerRole-<stack name>"
+# and the stack is "border-checker-<connection name>". IAM role names are at
+# most 64 characters, so a longer connection name made stack creation fail in
+# the AWS console after the user had already started the flow.
+MAX_CONNECTION_NAME_LENGTH = 64 - len("BorderCheckerRole-") - len("border-checker-")
+
+
 class AwsConnectionStartRequest(BaseModel):
-    connection_name: str = Field(default="demo", pattern=r"^[A-Za-z0-9-_]{1,64}$")
+    connection_name: str = Field(
+        default="demo",
+        pattern=rf"^[A-Za-z0-9-_]{{1,{MAX_CONNECTION_NAME_LENGTH}}}$",
+    )
     region: AwsRegion = "ap-northeast-2"
     bucket_name: OptionalBucketName = Field(
         default=None,

@@ -63,6 +63,51 @@
     "민감정보, 목적 외 이용, 마케팅 이용, 침해 통지, 위탁 처리, 보안유지 계획 미비 시나리오는 자동 결과만으로 종결하지 말고 프라이버시 또는 법무 검토를 거치세요.",
     "운영 반영 전에는 수집 목적, 이용 지역·기간·대상·방식, 정보주체 권리 대응기한, 보안유지 조치, 수탁자 관리 구조를 실제 계약과 운영 통제로 다시 확인하세요."
   ],
+  "transfer_wording": {
+    "flag": "transfer_outside_taiwan",
+    "label": "대만 PDPA",
+    "noun": "국외전송"
+  },
+  "reviewer_checklist": [
+    {
+      "when": {
+        "is_true": {
+          "field": "contains_sensitive_data"
+        }
+      },
+      "text": "민감정보 범위와 처리 필요성, 추가 보호조치 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "transfer_outside_taiwan"
+        }
+      },
+      "text": "제21조 국외전송 제한 사유와 수령국 보호수준, 주무기관 제한 여부를 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "uses_commissioned_processor"
+        }
+      },
+      "text": "위탁 처리 지시, 보안, 목적 제한, 반환·삭제, 감독 조건을 문서로 확인하세요."
+    },
+    {
+      "when": {
+        "in": [
+          {
+            "field": "final_decision"
+          },
+          [
+            "deny",
+            "manual_review"
+          ]
+        ]
+      },
+      "text": "대만 PDPA 담당자 또는 현지 법무 검토로 제한 사유를 재확인하세요."
+    }
+  ],
   "sample_scenarios": [
     {
       "scenario_id": "tw-in-country-processing",

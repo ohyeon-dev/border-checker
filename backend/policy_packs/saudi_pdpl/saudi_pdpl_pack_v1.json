@@ -63,6 +63,64 @@
     "민감정보, 예외 이전, 적정 보호 수준 불명확, DPO 필요 가능성 시나리오는 자동 결과만으로 종결하지 말고 프라이버시 또는 법무 검토를 거치세요.",
     "운영 반영 전에는 대상국, 재이전 구조, 권리 행사 대응, 브리치 대응 체계를 실제 계약과 운영 통제로 다시 확인하세요."
   ],
+  "transfer_wording": {
+    "flag": "transfer_outside_kingdom",
+    "label": "사우디",
+    "noun": "국외 이전"
+  },
+  "reviewer_checklist": [
+    {
+      "when": {
+        "is_true": {
+          "field": "contains_sensitive_data"
+        }
+      },
+      "text": "민감정보 범위와 처리 필요성, 추가 보호조치 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "transfer_outside_kingdom"
+        }
+      },
+      "text": "대상국 보호수준, 승인된 보호조치, 위험평가 문서를 최신 상태로 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "uses_processor"
+        }
+      },
+      "text": "프로세서 계약, 준수 검증, 재이전 구조를 벤더 문서와 함께 확인하세요."
+    },
+    {
+      "when": {
+        "eq": [
+          {
+            "field": "processing_legal_basis"
+          },
+          {
+            "const": "consent"
+          }
+        ]
+      },
+      "text": "동의 철회 처리 방식과 관련 고지 문구가 실제 운영 화면과 일치하는지 확인하세요."
+    },
+    {
+      "when": {
+        "in": [
+          {
+            "field": "final_decision"
+          },
+          [
+            "deny",
+            "manual_review"
+          ]
+        ]
+      },
+      "text": "자동 결과만으로 종결하지 말고 법무 또는 프라이버시 담당자 검토를 거치세요."
+    }
+  ],
   "sample_scenarios": [
     {
       "scenario_id": "saudi-in-country-hosting",

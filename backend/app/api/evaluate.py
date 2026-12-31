@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.auth import require_user
 from app.core.errors import internal_error
 from app.schemas.evaluate_request import EvaluateRequest
 from app.schemas.evaluation import FinalEvaluationResponse
@@ -8,6 +9,7 @@ from app.services.evaluation_service import evaluate_rules
 from app.services.file_loader import load_json_file, load_yaml_file
 from app.services.merge_service import merge_inputs
 from app.services.pack_loader import load_input_schema, load_pack
+from app.services.audit_log import audited
 from app.services.evaluation_pipeline import run_evaluation
 from app.utils.path_helper import get_sample_input_path, resolve_child_file
 
@@ -40,20 +42,31 @@ def evaluate_sample(payload: MergeSampleRequest):
 
 
 @router.post("/evaluate", response_model=FinalEvaluationResponse)
-def evaluate(payload: EvaluateRequest):
-    try:
-        return run_evaluation(
-            pack_id=payload.pack_id,
-            aws_data=payload.aws_data,
-            policy_data=payload.policy_data,
-            schema_file_name=payload.schema_file_name,
-            pack_file_name=payload.pack_file_name,
-            cloud_evidence_id=payload.cloud_evidence_id,
-        )
-
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise internal_error(e, "policy evaluation") from e
+def evaluate(payload: EvaluateRequest, username: str = Depends(require_user)):
+    with audited(
+        "evaluate.run",
+        username,
+        pack_id=payload.pack_id,
+        cloud_evidence_id=payload.cloud_evidence_id,
+    ) as audit:
+        try:
+            result = run_evaluation(
+                pack_id=payload.pack_id,
+                aws_data=payload.aws_data,
+                policy_data=payload.policy_data,
+                schema_file_name=payload.schema_file_name,
+                pack_file_name=payload.pack_file_name,
+                cloud_evidence_id=payload.cloud_evidence_id,
+                owner=username,
+            )
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except Exception as e:
+            raise internal_error(e, "policy evaluation") from e
+        audit["final_decision"] = result.get("final_decision")
+        triggered = [rule.get("rule_id") for rule in result.get("triggered_rules", [])]
+        audit["triggered_rule_count"] = len(triggered)
+        audit["triggered_rules"] = triggered  # first 20 are kept
+        return result

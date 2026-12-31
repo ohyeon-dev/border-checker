@@ -1,13 +1,10 @@
 from typing import Any, Dict, List
 
-from app.core.constants import DEFAULT_DECISION_ORDER
-from app.services.condition_evaluator import (
-    evaluate_condition_with_trace,
-    format_value,
-)
+from app.core.constants import DEFAULT_DECISION_ORDER, FIELD_LABELS_KO
+from app.services.condition_evaluator import evaluate_condition_with_trace
 from app.services.explanation_service import (
-    TRANSFER_FLAGS,
     build_explanation,
+    build_transfer_observation,
     build_next_steps,
     build_summary,
 )
@@ -59,16 +56,19 @@ def sort_triggered_rules(
     )
 
 
-def build_input_observations(merged_input: Dict[str, Any]) -> List[str]:
-    cross_border_observation = None
+def field_labels_for(pack_data: Dict[str, Any]) -> Dict[str, str]:
+    """Shared Korean field names, overridden by the pack's ``field_labels``."""
+    pack_labels = pack_data.get("field_labels")
+    if not pack_labels:
+        return FIELD_LABELS_KO
+    return {**FIELD_LABELS_KO, **pack_labels}
 
-    for key, label, noun in TRANSFER_FLAGS:
-        if key in merged_input:
-            cross_border_observation = (
-                f"{label} 기준 {noun} 여부: "
-                f"{format_value(merged_input.get(key))}"
-            )
-            break
+
+def build_input_observations(
+    merged_input: Dict[str, Any],
+    transfer_wording: Dict[str, Any] | None = None,
+) -> List[str]:
+    cross_border_observation = build_transfer_observation(merged_input, transfer_wording)
 
     observations = [
         f"데이터셋: {merged_input.get('dataset_name', '미확인')}",
@@ -105,10 +105,12 @@ def evaluate_rules(
     rule_results: List[Dict[str, Any]] = []
 
     rules = pack_data.get("rules", [])
+    labels = field_labels_for(pack_data)
+    transfer_wording = pack_data.get("transfer_wording")
 
     for rule in rules:
         when_clause = rule.get("when", {})
-        condition_result = evaluate_condition_with_trace(when_clause, merged_input)
+        condition_result = evaluate_condition_with_trace(when_clause, merged_input, labels)
         reasoning = condition_result["facts"] or condition_result["unmet_facts"]
 
         rule_results.append(
@@ -156,6 +158,7 @@ def evaluate_rules(
         merged_input=merged_input,
         triggered_rules=triggered_rules,
         legal_basis_articles=legal_basis_articles,
+        transfer_wording=transfer_wording,
     )
     next_steps = build_next_steps(final_decision, required_actions)
 
@@ -181,7 +184,7 @@ def evaluate_rules(
             "evaluated_rule_count": len(rules),
             "matched_rule_count": len(triggered_rules),
             "strictest_triggered_decision": final_decision,
-            "input_observations": build_input_observations(merged_input),
+            "input_observations": build_input_observations(merged_input, transfer_wording),
             "rule_results": rule_results,
         },
         "merged_input": merged_input,

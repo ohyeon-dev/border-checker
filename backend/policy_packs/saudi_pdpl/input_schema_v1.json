@@ -388,6 +388,138 @@
       }
     }
   },
+  "derivations": [
+    {
+      "field": "target_country",
+      "expr": {
+        "country_of_region": {
+          "field": "target_region"
+        }
+      }
+    },
+    {
+      "field": "target_country_known",
+      "expr": {
+        "not_null": {
+          "field": "target_country"
+        }
+      }
+    },
+    {
+      "field": "transfer_outside_kingdom",
+      "expr": {
+        "if": [
+          {
+            "is_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "const": null
+          },
+          {
+            "neq": [
+              {
+                "field": "target_country"
+              },
+              {
+                "const": "SA"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "field": "appropriate_safeguards_available",
+      "expr": {
+        "any": [
+          {
+            "is_true": {
+              "field": "binding_common_rules_approved"
+            }
+          },
+          {
+            "is_true": {
+              "field": "standard_contractual_clauses_in_place"
+            }
+          },
+          {
+            "is_true": {
+              "field": "certification_or_code_in_place"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "baseline_security_controls_ready",
+      "expr": {
+        "all": [
+          {
+            "is_true": {
+              "field": "encryption_at_rest"
+            }
+          },
+          {
+            "is_true": {
+              "field": "encryption_in_transit"
+            }
+          },
+          {
+            "is_true": {
+              "field": "access_control_in_place"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "transfer_risk_assessment_required",
+      "expr": {
+        "if": [
+          {
+            "not": {
+              "is_true": {
+                "field": "transfer_outside_kingdom"
+              }
+            }
+          },
+          {
+            "const": false
+          },
+          {
+            "any": [
+              {
+                "is_true": {
+                  "field": "appropriate_safeguards_available"
+                }
+              },
+              {
+                "is_true": {
+                  "field": "transfer_exception_used"
+                }
+              },
+              {
+                "all": [
+                  {
+                    "is_true": {
+                      "field": "contains_sensitive_data"
+                    }
+                  },
+                  {
+                    "is_true": {
+                      "field": "large_scale_or_continuous_transfer"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "collection_strategy": {
     "auto_sources": {
       "cloud_config": [

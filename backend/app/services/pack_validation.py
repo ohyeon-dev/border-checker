@@ -12,6 +12,16 @@ from typing import Any, Dict, Iterator, List, Optional, Set
 
 from app.core.constants import SUPPORTED_DECISIONS
 from app.services.condition_evaluator import evaluate_condition
+from app.services.derivation import (
+    REFERENCE_SETS,
+    collect_expression_fields,
+    derivation_fields,
+    find_expression_problems,
+)
+
+# Field name available to reviewer checklist expressions in addition to the
+# merged input: the final decision of the evaluation.
+CHECKLIST_DECISION_FIELD = "final_decision"
 
 GROUP_OPERATORS = ("all", "any")
 VALUE_OPERATORS = ("eq", "neq", "in")
@@ -112,6 +122,61 @@ def find_rule_set_problems(rules: List[Dict[str, Any]]) -> List[str]:
     return problems
 
 
+def _text_problem(value: Any, path: str) -> List[str]:
+    if not isinstance(value, str) or not value.strip():
+        return [f"{path}: must be a non-empty string"]
+    return []
+
+
+def _conditional_text_problems(items: Any, path: str) -> List[str]:
+    if not isinstance(items, list):
+        return [f"{path}: must be a list"]
+    names = frozenset(REFERENCE_SETS)
+    problems: List[str] = []
+    for index, item in enumerate(items):
+        item_path = f"{path}[{index}]"
+        if not isinstance(item, dict):
+            problems.append(f"{item_path}: must be an object with 'when' and 'text'")
+            continue
+        problems.extend(_text_problem(item.get("text"), f"{item_path}.text"))
+        problems.extend(find_expression_problems(item.get("when"), names, f"{item_path}.when"))
+    return problems
+
+
+def find_pack_extension_problems(pack_data: Dict[str, Any]) -> List[str]:
+    """Check the optional jurisdiction wording blocks of a pack.
+
+    ``transfer_wording``   how the explanation names a transfer
+    ``reviewer_checklist`` extra checklist lines, each with a ``when`` expression
+    ``field_labels``       Korean names for this pack's own fields
+    """
+    problems: List[str] = []
+
+    wording = pack_data.get("transfer_wording")
+    if wording is not None:
+        if not isinstance(wording, dict):
+            problems.append("transfer_wording: must be an object")
+        else:
+            for key in ("flag", "label", "noun"):
+                problems.extend(_text_problem(wording.get(key), f"transfer_wording.{key}"))
+            problems.extend(
+                _conditional_text_problems(wording.get("when_false", []), "transfer_wording.when_false")
+            )
+
+    if "reviewer_checklist" in pack_data:
+        problems.extend(
+            _conditional_text_problems(pack_data["reviewer_checklist"], "reviewer_checklist")
+        )
+
+    labels = pack_data.get("field_labels", {})
+    if not isinstance(labels, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) for key, value in labels.items()
+    ):
+        problems.append("field_labels: must map field names to text")
+
+    return problems
+
+
 def declared_schema_fields(schema: Dict[str, Any]) -> Set[str]:
     groups = schema.get("groups", {})
     collected = groups.get("collected_fields", {})
@@ -173,6 +238,78 @@ def lint_pack(pack_data: Dict[str, Any], schema: Dict[str, Any]) -> List[str]:
             problems.append(
                 f"sample scenario {scenario.get('scenario_id')!r}: invalid expected_decision"
             )
+
+    problems.extend(find_pack_extension_problems(pack_data))
+    problems.extend(lint_pack_data_links(pack_data, schema))
+    return problems
+
+
+def lint_pack_data_links(pack_data: Dict[str, Any], schema: Dict[str, Any]) -> List[str]:
+    """Check that derivations, wording and checklist refer to real fields.
+
+    A misspelt field name in an expression reads as ``null`` and never raises,
+    so the mistake would only show up as a wrong result.
+    """
+    problems: List[str] = []
+    declared = declared_schema_fields(schema)
+    derived_list = derivation_fields(schema) or []
+
+    # A field listed in two groups is merged silently by the engine, but it is
+    # counted twice in the statistics and asked twice by generated questions.
+    groups = schema.get("groups", {})
+    collected = groups.get("collected_fields", {})
+    seen_in: Dict[str, str] = {}
+    for group_name, group in (
+        ("collected_fields.auto", collected.get("auto", {})),
+        ("collected_fields.semi_auto", collected.get("semi_auto", {})),
+        ("manual_context_fields", groups.get("manual_context_fields", {})),
+        ("derived_fields", groups.get("derived_fields", {})),
+    ):
+        for field in group:
+            if field in seen_in:
+                problems.append(f"field '{field}' is declared in both {seen_in[field]} and {group_name}")
+            else:
+                seen_in[field] = group_name
+    derived = set(derived_list)
+    cloud_facts = set((schema.get("cloud_fact_aliases") or {}).keys())
+
+    # Derivations: each reads only answers or fields derived before it.
+    available = set(declared)
+    for derivation in schema.get("derivations", []):
+        field = derivation.get("field")
+        unknown = sorted(
+            set(collect_expression_fields(derivation.get("expr"))) - available - {field}
+        )
+        if unknown:
+            problems.append(f"derivation '{field}': reads undeclared fields {unknown}")
+        if field not in declared:
+            problems.append(f"derivation '{field}': field is not declared in the input schema")
+        available.add(field)
+
+    declared_derived = set(schema.get("groups", {}).get("derived_fields", {}).keys())
+    for field in sorted(declared_derived - derived):
+        problems.append(f"derived field '{field}' is declared but no derivation computes it")
+
+    # Wording and checklist run after the merge: answers, derived fields,
+    # cloud facts named in the aliases, and the final decision.
+    readable = declared | derived | cloud_facts | {CHECKLIST_DECISION_FIELD}
+    wording = pack_data.get("transfer_wording")
+    if not isinstance(wording, dict):
+        problems.append("transfer_wording is missing (the explanation would not name the transfer)")
+    else:
+        if wording.get("flag") not in derived | declared:
+            problems.append(f"transfer_wording.flag '{wording.get('flag')}' is not an input or derived field")
+        for item in wording.get("when_false", []):
+            unknown = sorted(set(collect_expression_fields(item.get("when"))) - readable)
+            if unknown:
+                problems.append(f"transfer_wording.when_false reads unknown fields {unknown}")
+
+    if "reviewer_checklist" not in pack_data:
+        problems.append("reviewer_checklist is missing (use [] for none)")
+    for index, item in enumerate(pack_data.get("reviewer_checklist", [])):
+        unknown = sorted(set(collect_expression_fields(item.get("when"))) - readable)
+        if unknown:
+            problems.append(f"reviewer_checklist[{index}] reads unknown fields {unknown}")
 
     return problems
 

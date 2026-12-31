@@ -368,6 +368,15 @@
         "required": false,
         "description": "Whether privacy by design/default review was completed for the processing or transfer design.",
         "example": true
+      },
+      "recipient_us_dpf_certified": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "required": false,
+        "description": "For a US target: whether the recipient is certified under the EU-US Data Privacy Framework. The EU adequacy decision for the US only covers certified recipients. Read by the adequacy_decision_exists derivation.",
+        "example": true
       }
     },
     "derived_fields": {
@@ -386,6 +395,18 @@
         "type": "boolean",
         "description": "Whether the target country currently has an EU adequacy decision or is within the EU/EEA area."
       },
+      "eu_adequacy_decision_exists": {
+        "type": "boolean",
+        "description": "Same value as adequacy_decision_exists, under a name that says it is the EU GDPR decision (the PIPA pack has its own equivalence concept)."
+      },
+      "adequacy_scope_confirmed": {
+        "type": "boolean",
+        "description": "For the US: whether the recipient is DPF-certified. Elsewhere: same as adequacy_decision_exists."
+      },
+      "adequacy_decision_country_only": {
+        "type": "boolean",
+        "description": "Whether a country-wide adequacy decision covers the target (true outside the US when an adequacy decision exists)."
+      },
       "is_third_country_transfer": {
         "type": "boolean",
         "description": "Calculated from data_subject_region and target_country."
@@ -400,6 +421,214 @@
       }
     }
   },
+  "derivations": [
+    {
+      "field": "target_country",
+      "expr": {
+        "country_of_region": {
+          "field": "target_region"
+        }
+      }
+    },
+    {
+      "field": "target_country_known",
+      "expr": {
+        "not_null": {
+          "field": "target_country"
+        }
+      }
+    },
+    {
+      "field": "adequacy_decision_exists",
+      "note": "The US counts as adequate only when the recipient is certified under the EU-US Data Privacy Framework.",
+      "expr": {
+        "if": [
+          {
+            "is_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "const": false
+          },
+          {
+            "any": [
+              {
+                "all": [
+                  {
+                    "eq": [
+                      {
+                        "field": "target_country"
+                      },
+                      {
+                        "const": "US"
+                      }
+                    ]
+                  },
+                  {
+                    "is_true": {
+                      "field": "recipient_us_dpf_certified"
+                    }
+                  }
+                ]
+              },
+              {
+                "in_set": [
+                  {
+                    "field": "target_country"
+                  },
+                  "EU_ADEQUACY_COUNTRIES"
+                ]
+              },
+              {
+                "in_set": [
+                  {
+                    "field": "target_country"
+                  },
+                  "EU_EEA_COUNTRIES"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "field": "eu_adequacy_decision_exists",
+      "expr": {
+        "field": "adequacy_decision_exists"
+      }
+    },
+    {
+      "field": "adequacy_scope_confirmed",
+      "expr": {
+        "if": [
+          {
+            "eq": [
+              {
+                "field": "target_country"
+              },
+              {
+                "const": "US"
+              }
+            ]
+          },
+          {
+            "is_true": {
+              "field": "recipient_us_dpf_certified"
+            }
+          },
+          {
+            "field": "adequacy_decision_exists"
+          }
+        ]
+      }
+    },
+    {
+      "field": "adequacy_decision_country_only",
+      "expr": {
+        "all": [
+          {
+            "not_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "neq": [
+              {
+                "field": "target_country"
+              },
+              {
+                "const": "US"
+              }
+            ]
+          },
+          {
+            "is_true": {
+              "field": "adequacy_decision_exists"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "is_third_country_transfer",
+      "expr": {
+        "all": [
+          {
+            "in": [
+              {
+                "field": "data_subject_region"
+              },
+              [
+                "EU",
+                "EEA"
+              ]
+            ]
+          },
+          {
+            "not_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "not": {
+              "in_set": [
+                {
+                  "field": "target_country"
+                },
+                "EU_EEA_COUNTRIES"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "transfer_safeguards_available",
+      "expr": {
+        "any": [
+          {
+            "is_true": {
+              "field": "scc_in_place"
+            }
+          },
+          {
+            "is_true": {
+              "field": "bcr_in_place"
+            }
+          },
+          {
+            "is_true": {
+              "field": "other_safeguards_in_place"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "baseline_security_controls_ready",
+      "expr": {
+        "all": [
+          {
+            "is_true": {
+              "field": "encryption_at_rest"
+            }
+          },
+          {
+            "is_true": {
+              "field": "encryption_in_transit"
+            }
+          },
+          {
+            "is_true": {
+              "field": "access_control_in_place"
+            }
+          }
+        ]
+      }
+    }
+  ],
   "collection_strategy": {
     "auto_sources": {
       "aws_config": [

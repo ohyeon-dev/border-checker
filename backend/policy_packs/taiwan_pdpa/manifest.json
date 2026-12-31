@@ -1,0 +1,9 @@
+{
+  "pack_id": "taiwan",
+  "display_order": 40,
+  "pack_file": "taiwan_pack_v1.json",
+  "schema_file": "input_schema_v1.json",
+  "countries": [
+    "TW"
+  ]
+}

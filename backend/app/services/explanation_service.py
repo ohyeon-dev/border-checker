@@ -1,4 +1,7 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+
+from app.services.condition_evaluator import format_value
+from app.services.derivation import REFERENCE_SETS, evaluate_expression
 
 
 DECISION_SUMMARY_MAP = {
@@ -47,36 +50,51 @@ def format_rule_explanation(rule: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-# (merged_input key, jurisdiction label, transfer noun). Order matters: the
-# pack-specific keys are checked before the generic GDPR key, because the
-# PIPA pack also sets is_third_country_transfer.
-TRANSFER_FLAGS = [
-    ("transfer_outside_kingdom", "사우디", "국외 이전"),
-    ("transfer_outside_brazil", "브라질 LGPD", "국제이전"),
-    ("transfer_outside_korea", "한국 PIPA", "국외이전"),
-    ("transfer_outside_taiwan", "대만 PDPA", "국외전송"),
-    ("is_third_country_transfer", "EU/EEA", "제3국 이전"),
-]
+NO_TRANSFER_INFO = "국외 이전 여부를 판단할 정보가 없습니다."
 
 
-def build_transfer_sentence(merged_input: Dict[str, Any]) -> str:
-    for key, label, noun in TRANSFER_FLAGS:
-        if key not in merged_input:
-            continue
-        value = merged_input.get(key)
-        if value is True:
-            return f"{label} 기준 {noun}으로 평가됩니다."
-        if value is False:
-            if key == "is_third_country_transfer" and merged_input.get(
-                "data_subject_region"
-            ) not in {"EU", "EEA"}:
-                return "EU/EEA 정보주체로 확인되지 않아 GDPR 적용 범위 검토가 필요합니다."
-            return f"{label} 기준 {noun}으로 보이지 않습니다."
-        return f"대상 위치를 확인할 수 없어 {label} 기준 {noun} 여부를 판단하지 못했습니다."
-    return "국외 이전 여부를 판단할 정보가 없습니다."
+def build_transfer_sentence(
+    merged_input: Dict[str, Any],
+    transfer_wording: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Name the transfer the way the pack's ``transfer_wording`` says.
+
+    ``flag`` is the merged-input field that says whether this is a transfer
+    (true / false / null), ``label`` and ``noun`` are the jurisdiction's own
+    terms, and ``when_false`` lists sentences that replace the "not a
+    transfer" sentence when their ``when`` expression is true.
+    """
+    if not transfer_wording or transfer_wording["flag"] not in merged_input:
+        return NO_TRANSFER_INFO
+
+    label, noun = transfer_wording["label"], transfer_wording["noun"]
+    value = merged_input.get(transfer_wording["flag"])
+    if value is True:
+        return f"{label} 기준 {noun}으로 평가됩니다."
+    if value is False:
+        for item in transfer_wording.get("when_false", []):
+            if evaluate_expression(item["when"], merged_input, REFERENCE_SETS) is True:
+                return item["text"]
+        return f"{label} 기준 {noun}으로 보이지 않습니다."
+    return f"대상 위치를 확인할 수 없어 {label} 기준 {noun} 여부를 판단하지 못했습니다."
 
 
-def build_context_sentence(merged_input: Dict[str, Any]) -> str:
+def build_transfer_observation(
+    merged_input: Dict[str, Any],
+    transfer_wording: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    if not transfer_wording or transfer_wording["flag"] not in merged_input:
+        return None
+    return (
+        f"{transfer_wording['label']} 기준 {transfer_wording['noun']} 여부: "
+        f"{format_value(merged_input.get(transfer_wording['flag']))}"
+    )
+
+
+def build_context_sentence(
+    merged_input: Dict[str, Any],
+    transfer_wording: Optional[Dict[str, Any]] = None,
+) -> str:
     dataset_name = merged_input.get("dataset_name", "이 데이터셋")
     data_subject_region = merged_input.get(
         "data_subject_region",
@@ -85,7 +103,7 @@ def build_context_sentence(merged_input: Dict[str, Any]) -> str:
     current_region = merged_input.get("current_region", "미확인")
     target_region = merged_input.get("target_region", "미확인")
     target_country = merged_input.get("target_country", "미확인")
-    transfer_text = build_transfer_sentence(merged_input)
+    transfer_text = build_transfer_sentence(merged_input, transfer_wording)
 
     return (
         f"평가 대상은 {dataset_name}이며, {data_subject_region} 정보주체 데이터를 "
@@ -99,8 +117,9 @@ def build_explanation(
     merged_input: Dict[str, Any],
     triggered_rules: List[Dict[str, Any]],
     legal_basis_articles: List[str],
+    transfer_wording: Optional[Dict[str, Any]] = None,
 ) -> str:
-    context_sentence = build_context_sentence(merged_input)
+    context_sentence = build_context_sentence(merged_input, transfer_wording)
     articles_text = ", ".join(legal_basis_articles) if legal_basis_articles else "특정 조문 없음"
 
     blocking = join_rule_messages(triggered_rules, "deny")

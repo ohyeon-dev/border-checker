@@ -5,6 +5,7 @@ configuration on a developer machine.
 """
 
 import os
+from pathlib import Path
 from typing import List
 
 DEFAULT_CORS_ORIGINS = [
@@ -36,10 +37,41 @@ def ambient_live_discovery_enabled() -> bool:
 
     ``/cloud-discovery/aws`` and ``/cloud-discovery/azure`` in live mode read
     a resource with whatever credentials the server process has (AWS profile,
-    instance role, Azure service principal). The API has no login, so any
-    caller could otherwise use the server as a proxy to read the configuration
-    of every resource those credentials can reach. It is therefore off unless
-    the operator opts in.
+    instance role, Azure service principal). Any logged-in user could otherwise
+    use the server as a proxy to read the configuration of every resource
+    those credentials can reach, not only their own. It is therefore off
+    unless the operator opts in.
     """
     value = os.getenv("BORDER_CHECKER_ENABLE_AMBIENT_LIVE_DISCOVERY", "")
     return value.strip().lower() in _TRUE_VALUES
+
+
+def load_env_file(path: Path) -> List[str]:
+    """Load ``backend/.env`` into the process environment.
+
+    Two rules:
+
+    - A variable already set in the real environment wins over the file.
+    - An empty line such as ``AWS_PROFILE=`` means "not set", not "set to an
+      empty string". The guide says to copy ``.env.example`` to ``.env``, and
+      that file has many empty lines. Loaded as empty strings they break
+      boto3 (an empty ``AWS_PROFILE`` raises ``ProfileNotFound`` for every AWS
+      call) and turn ``os.getenv(name, default)`` into ``""`` instead of the
+      default.
+
+    Returns the names that were set. Does nothing if python-dotenv is not
+    installed or the file does not exist.
+    """
+    try:
+        from dotenv import dotenv_values
+    except ImportError:  # python-dotenv is optional at runtime
+        return []
+    if not Path(path).is_file():
+        return []
+    loaded = []
+    for name, value in dotenv_values(path).items():
+        if value is None or not value.strip() or name in os.environ:
+            continue
+        os.environ[name] = value
+        loaded.append(name)
+    return loaded

@@ -1,0 +1,9 @@
+{
+  "pack_id": "gdpr",
+  "display_order": 10,
+  "pack_file": "gdpr_pack_v3.json",
+  "schema_file": "input_schema_v2.json",
+  "countries": [
+    "EU_EEA_COUNTRIES"
+  ]
+}

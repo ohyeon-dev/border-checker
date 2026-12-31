@@ -17,11 +17,15 @@ def resolve_cloud_evidence(
     aws_data: Dict[str, Any],
     policy_data: Dict[str, Any],
     cloud_evidence_id: Optional[str],
+    owner: Optional[str] = None,
 ):
-    """Apply a stored cloud check, if the request refers to one."""
+    """Apply a stored cloud check, if the request refers to one.
+
+    Only checks run by ``owner`` (the logged-in caller) can be used.
+    """
     if not cloud_evidence_id:
         return aws_data, policy_data, None
-    record = get_evidence(cloud_evidence_id)
+    record = get_evidence(cloud_evidence_id, owner=owner)
     return apply_evidence(pack_id, aws_data, policy_data, record)
 
 
@@ -32,9 +36,10 @@ def run_evaluation(
     schema_file_name: Optional[str] = None,
     pack_file_name: Optional[str] = None,
     cloud_evidence_id: Optional[str] = None,
+    owner: Optional[str] = None,
 ) -> Dict[str, Any]:
     aws_data, policy_data, evidence_summary = resolve_cloud_evidence(
-        pack_id, aws_data, policy_data, cloud_evidence_id
+        pack_id, aws_data, policy_data, cloud_evidence_id, owner
     )
 
     merged_input = build_merged_input_from_request(

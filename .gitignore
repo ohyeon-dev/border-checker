@@ -24,8 +24,10 @@ Thumbs.db
 backend/venv/
 venv/
 
-# Runtime data (AWS connection records incl. ExternalId)
+# Runtime data (AWS connection records incl. ExternalId, login accounts, audit log)
 backend/data/cloud_connections.json
+backend/data/users.json
+backend/data/audit_log.jsonl
 backend/data/*.tmp
 
 # Test and coverage output

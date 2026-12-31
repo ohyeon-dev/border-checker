@@ -133,15 +133,6 @@
         "description": "Primary Taiwan PDPA basis for collection or processing. Select the value applicable to the agency type and scenario.",
         "example": "contract_or_quasi_contract_with_security"
       },
-      "contains_article6_sensitive_data": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "required": false,
-        "description": "Whether Article 6 sensitive categories are involved: medical records, healthcare, genetics, sex life, physical examination, or criminal records.",
-        "example": false
-      },
       "sensitive_data_exception_basis": {
         "type": [
           "string",
@@ -377,15 +368,6 @@
         "description": "Whether the required security and maintenance plan and business-termination disposal rules are in place.",
         "example": null
       },
-      "uses_commissioned_processor": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "required": false,
-        "description": "Whether a commissioned party is used to collect, process, or use personal data.",
-        "example": true
-      },
       "commissioned_processor_terms_in_place": {
         "type": [
           "boolean",
@@ -482,6 +464,138 @@
       }
     }
   },
+  "derivations": [
+    {
+      "field": "target_country",
+      "expr": {
+        "country_of_region": {
+          "field": "target_region"
+        }
+      }
+    },
+    {
+      "field": "target_country_known",
+      "expr": {
+        "not_null": {
+          "field": "target_country"
+        }
+      }
+    },
+    {
+      "field": "transfer_outside_taiwan",
+      "expr": {
+        "if": [
+          {
+            "is_null": {
+              "field": "target_country"
+            }
+          },
+          {
+            "const": null
+          },
+          {
+            "neq": [
+              {
+                "field": "target_country"
+              },
+              {
+                "const": "TW"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "field": "cross_border_transfer",
+      "note": "A target region observably outside Taiwan wins over a 'no cross-border transfer' answer, so the Article 21 transfer rules cannot be switched off by the answer. Otherwise the answer is used, and the region result fills in when the answer is unknown.",
+      "expr": {
+        "if": [
+          {
+            "is_true": {
+              "field": "transfer_outside_taiwan"
+            }
+          },
+          {
+            "const": true
+          },
+          {
+            "if": [
+              {
+                "is_null": {
+                  "field": "cross_border_transfer"
+                }
+              },
+              {
+                "field": "transfer_outside_taiwan"
+              },
+              {
+                "field": "cross_border_transfer"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "field": "baseline_security_controls_ready",
+      "expr": {
+        "all": [
+          {
+            "is_true": {
+              "field": "encryption_at_rest"
+            }
+          },
+          {
+            "is_true": {
+              "field": "encryption_in_transit"
+            }
+          },
+          {
+            "is_true": {
+              "field": "access_control_in_place"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "field": "article21_restriction_risk_present",
+      "expr": {
+        "any": [
+          {
+            "is_true": {
+              "field": "major_national_interest_involved"
+            }
+          },
+          {
+            "is_true": {
+              "field": "treaty_or_agreement_restriction_known"
+            }
+          },
+          {
+            "is_false": {
+              "field": "recipient_country_protection_adequate"
+            }
+          },
+          {
+            "is_true": {
+              "field": "third_country_circumvention_risk"
+            }
+          },
+          {
+            "is_true": {
+              "field": "authority_transfer_restriction_applies"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "cloud_fact_aliases": {
+    "contains_sensitive_data": "contains_article6_sensitive_data",
+    "uses_processor": "uses_commissioned_processor"
+  },
   "collection_strategy": {
     "auto_sources": {
       "cloud_config": [
@@ -546,13 +660,6 @@
         "authority_transfer_restriction_applies"
       ]
     }
-  },
-  "derived_logic": {
-    "target_country_known": "target_country != null",
-    "transfer_outside_taiwan": "target_country_known && target_country not in ['TW','Taiwan']",
-    "cross_border_transfer": "manual cross_border_transfer if provided, otherwise transfer_outside_taiwan",
-    "baseline_security_controls_ready": "encryption_at_rest == true && encryption_in_transit == true && access_control_in_place == true",
-    "article21_restriction_risk_present": "major_national_interest_involved == true || treaty_or_agreement_restriction_known == true || recipient_country_protection_adequate == false || third_country_circumvention_risk == true || authority_transfer_restriction_applies == true"
   },
   "recommended_question_order": [
     "dataset_name",

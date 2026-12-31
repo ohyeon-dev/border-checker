@@ -57,6 +57,77 @@
     "민감정보, 예외 이전, 수탁자 보증 부족, DPO·DPIA 필요 시나리오는 자동 결과만으로 종결하지 마세요.",
     "운영 반영 전에는 법무, 프라이버시, 보안 이해관계자와 사실관계와 증빙 문서를 재확인하세요."
   ],
+  "transfer_wording": {
+    "flag": "is_third_country_transfer",
+    "label": "EU/EEA",
+    "noun": "제3국 이전",
+    "when_false": [
+      {
+        "when": {
+          "not": {
+            "in": [
+              {
+                "field": "data_subject_region"
+              },
+              [
+                "EU",
+                "EEA"
+              ]
+            ]
+          }
+        },
+        "text": "EU/EEA 정보주체로 확인되지 않아 GDPR 적용 범위 검토가 필요합니다."
+      }
+    ]
+  },
+  "reviewer_checklist": [
+    {
+      "when": {
+        "is_true": {
+          "field": "contains_sensitive_data"
+        }
+      },
+      "text": "민감정보 범위와 처리 필요성, 추가 보호조치 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "is_third_country_transfer"
+        }
+      },
+      "text": "대상국, 이전 메커니즘, 이전 영향 평가, 보완조치 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "uses_processor"
+        }
+      },
+      "text": "DPA, 수탁자 보증, 하위처리자 및 재이전 통제를 계약서와 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "dpia_required"
+        }
+      },
+      "text": "DPIA 결과와 잔여 위험 승인 여부를 프라이버시 담당자와 확인하세요."
+    },
+    {
+      "when": {
+        "in": [
+          {
+            "field": "final_decision"
+          },
+          [
+            "deny",
+            "manual_review"
+          ]
+        ]
+      },
+      "text": "자동 결과만으로 종결하지 말고 법무·프라이버시·보안 담당자가 함께 사실관계를 재확인하세요."
+    }
+  ],
   "sample_scenarios": [
     {
       "scenario_id": "korea-adequacy",

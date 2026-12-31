@@ -70,6 +70,51 @@
     "민감정보, 적정성 불명확, 예외 이전, SCC 원문 변경 가능성, 후속이전, ANPD 사전승인 필요 시나리오는 자동 결과만으로 종결하지 말고 프라이버시 또는 법무 검토를 거치세요.",
     "운영 반영 전에는 대상국, 수입자/수출자 역할, 후속이전 구조, 포르투갈어 투명성 문서, 정보주체 요청 채널, 보안사고 통지 체계를 실제 계약과 운영 통제로 다시 확인하세요."
   ],
+  "transfer_wording": {
+    "flag": "transfer_outside_brazil",
+    "label": "브라질 LGPD",
+    "noun": "국제이전"
+  },
+  "reviewer_checklist": [
+    {
+      "when": {
+        "is_true": {
+          "field": "contains_sensitive_data"
+        }
+      },
+      "text": "민감정보 범위와 처리 필요성, 추가 보호조치 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "transfer_outside_brazil"
+        }
+      },
+      "text": "ANPD 적정성, 승인 보호조치, 예외 경로와 국제이전 투명성 문서를 함께 확인하세요."
+    },
+    {
+      "when": {
+        "is_true": {
+          "field": "uses_processor"
+        }
+      },
+      "text": "처리자 계약, 준수 검증, 하위처리자 및 후속 이전 통제를 확인하세요."
+    },
+    {
+      "when": {
+        "in": [
+          {
+            "field": "final_decision"
+          },
+          [
+            "deny",
+            "manual_review"
+          ]
+        ]
+      },
+      "text": "브라질 LGPD 담당자 또는 encarregado 검토를 거쳐 사실관계를 재확인하세요."
+    }
+  ],
   "sample_scenarios": [
     {
       "scenario_id": "brazil-in-country-hosting",
