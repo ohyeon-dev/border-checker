@@ -4,9 +4,8 @@ HTTPS detection, fail-open policy rules, path traversal)."""
 import json
 import unittest
 
-from fastapi.testclient import TestClient
+from auth_support import authed_client
 
-from app.main import app
 from app.services.cloud_connections import build_quick_create_url
 from app.services.cloud_discovery.aws_s3_review_service import (
     _policy_requires_secure_transport,
@@ -325,24 +324,28 @@ class PolicyRuleFixTests(unittest.TestCase):
                 self.assertEqual(result["final_decision"], "deny")
 
     def test_saudi_unknown_destination_is_not_reported_as_domestic(self):
-        from app.services.derived_fields import build_saudi_pdpl_derived_fields
+        from app.services.derived_fields import build_derived_fields
         from app.services.explanation_service import build_transfer_sentence
+        from app.services.pack_loader import load_input_schema
 
-        derived = build_saudi_pdpl_derived_fields({"target_region": "unknown-region"})
+        derived = build_derived_fields(
+            {"target_region": "unknown-region"}, load_input_schema("saudi_pdpl")
+        )
         self.assertIsNone(derived["transfer_outside_kingdom"])
-        self.assertIn("판단하지 못했습니다", build_transfer_sentence(derived))
+        wording = load_pack("saudi_pdpl")["transfer_wording"]
+        self.assertIn("판단하지 못했습니다", build_transfer_sentence(derived, wording))
 
 
 class PathTraversalTests(unittest.TestCase):
     def test_sample_file_traversal_is_rejected(self):
-        client = TestClient(app)
+        client = authed_client()
         for name in ("../data/cloud_connections.json", "C:/Windows/win.ini", "/etc/passwd"):
             with self.subTest(name=name):
                 response = client.post("/api/v1/merge-sample", json={"aws_file_name": name})
                 self.assertEqual(response.status_code, 400)
 
     def test_pack_file_traversal_is_rejected(self):
-        response = TestClient(app).post(
+        response = authed_client().post(
             "/api/v1/evaluate",
             json={
                 "pack_id": "gdpr",
@@ -354,7 +357,7 @@ class PathTraversalTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_missing_file_error_does_not_leak_absolute_path(self):
-        response = TestClient(app).post(
+        response = authed_client().post(
             "/api/v1/merge-sample", json={"aws_file_name": "no_such.json"}
         )
         self.assertEqual(response.status_code, 404)
@@ -366,7 +369,7 @@ class PackApiTests(unittest.TestCase):
     def test_rules_endpoint_works_for_every_pack(self):
         from app.services.pack_loader import list_supported_pack_ids
 
-        client = TestClient(app)
+        client = authed_client()
         for pack_id in list_supported_pack_ids():
             with self.subTest(pack_id=pack_id):
                 self.assertEqual(client.get(f"/api/v1/packs/{pack_id}/rules").status_code, 200)

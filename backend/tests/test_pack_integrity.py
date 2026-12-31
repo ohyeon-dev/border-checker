@@ -7,7 +7,7 @@ never fires. These tests turn such silent mistakes into failures.
 import unittest
 
 from app.services.pack_loader import (
-    PACK_REGISTRY,
+    get_pack_registry,
     list_supported_pack_ids,
     load_input_schema,
     load_pack,
@@ -19,7 +19,6 @@ from app.services.pack_validation import (
     find_satisfying_context,
     lint_pack,
 )
-from app.services.derived_fields import _select_pack_builder, build_gdpr_derived_fields
 
 
 class PackLintTests(unittest.TestCase):
@@ -44,19 +43,24 @@ class PackLintTests(unittest.TestCase):
                     decisions, {"deny", "manual_review", "condition_allow", "allow"}
                 )
 
-    def test_only_gdpr_uses_the_default_derived_field_builder(self):
-        """A new pack must not silently fall back to GDPR derivations."""
+    def test_every_pack_derives_its_own_fields(self):
+        """No pack may borrow another pack's derivations (the old code fell back to GDPR)."""
         for pack_id in list_supported_pack_ids():
-            schema_id = str(load_input_schema(pack_id)["schema_id"]).lower()
-            builder = _select_pack_builder(schema_id)
+            schema = load_input_schema(pack_id)
+            declared = set(schema["groups"]["derived_fields"])
+            derived = {item["field"] for item in schema["derivations"]}
             with self.subTest(pack_id=pack_id):
-                if pack_id == "gdpr":
-                    self.assertIs(builder, build_gdpr_derived_fields)
-                else:
-                    self.assertIsNot(builder, build_gdpr_derived_fields)
+                self.assertTrue(declared)
+                self.assertLessEqual(declared, derived)
+
+    def test_packs_are_listed_in_display_order(self):
+        self.assertEqual(
+            list_supported_pack_ids(),
+            ["gdpr", "saudi_pdpl", "lgpd", "taiwan", "korea_pipa"],
+        )
 
     def test_registry_files_exist_and_pack_ids_match(self):
-        for pack_id in PACK_REGISTRY:
+        for pack_id in get_pack_registry():
             with self.subTest(pack_id=pack_id):
                 self.assertEqual(load_pack(pack_id)["pack_id"], pack_id)
                 self.assertIn("groups", load_input_schema(pack_id))

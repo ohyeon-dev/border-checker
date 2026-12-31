@@ -7,9 +7,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from auth_support import TEST_USER, authed_client
 
-from app.main import app
 from app.services import cloud_evidence
 from app.services.cloud_evidence import (
     MAX_RECORDS,
@@ -43,7 +42,7 @@ def scenario(scenario_id):
 class CloudEvidenceApiTests(unittest.TestCase):
     def setUp(self):
         clear_evidence()
-        self.client = TestClient(app)
+        self.client = authed_client()
 
     def _check_bucket(self, normalized=None):
         """Run the access-key bucket check with AWS replaced by a fake result."""
@@ -80,7 +79,7 @@ class CloudEvidenceApiTests(unittest.TestCase):
         body = self._check_bucket()
         self.assertRegex(body["cloud_evidence_id"], r"^[0-9a-f-]{36}$")
         self.assertTrue(body["cloud_evidence_expires_at"])
-        stored = get_evidence(body["cloud_evidence_id"])
+        stored = get_evidence(body["cloud_evidence_id"], owner=TEST_USER)
         self.assertEqual(stored["resource_id"], "demo-bucket")
         # Unknown (None) facts are not stored, so they are not locked either.
         self.assertNotIn("contains_sensitive_data", stored["facts"])
@@ -199,7 +198,7 @@ class CloudEvidenceApiTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            get_evidence(response.json()["cloud_evidence_id"])["source"], "aws_s3_check_iam_role"
+            get_evidence(response.json()["cloud_evidence_id"], owner=TEST_USER)["source"], "aws_s3_check_iam_role"
         )
 
 
@@ -208,20 +207,20 @@ class CloudEvidenceStoreTests(unittest.TestCase):
         clear_evidence()
 
     def test_ids_are_random_and_distinct(self):
-        ids = {store_evidence("aws", "bucket", {"encryption_at_rest": True}, "test")["evidence_id"] for _ in range(50)}
+        ids = {store_evidence("aws", "bucket", {"encryption_at_rest": True}, "test", owner=TEST_USER)["evidence_id"] for _ in range(50)}
         self.assertEqual(len(ids), 50)
         self.assertTrue(all(re.fullmatch(r"[0-9a-f-]{36}", value) for value in ids))
 
     def test_store_size_is_bounded(self):
-        first = store_evidence("aws", "bucket-0", {"encryption_at_rest": True}, "test")
+        first = store_evidence("aws", "bucket-0", {"encryption_at_rest": True}, "test", owner=TEST_USER)
         for index in range(MAX_RECORDS):
-            store_evidence("aws", f"bucket-{index + 1}", {"encryption_at_rest": True}, "test")
+            store_evidence("aws", f"bucket-{index + 1}", {"encryption_at_rest": True}, "test", owner=TEST_USER)
         self.assertEqual(len(cloud_evidence._RECORDS), MAX_RECORDS)
         with self.assertRaises(ValueError):
-            get_evidence(first["evidence_id"])
+            get_evidence(first["evidence_id"], owner=TEST_USER)
 
     def test_apply_evidence_does_not_modify_the_request_objects(self):
-        record = store_evidence("aws", "bucket", {"encryption_at_rest": False}, "test")
+        record = store_evidence("aws", "bucket", {"encryption_at_rest": False}, "test", owner=TEST_USER)
         aws_data = {"encryption_at_rest": True}
         policy_data = {"encryption_at_rest": True, "lawful_basis": "contract"}
         new_aws, new_policy, summary = apply_evidence("gdpr", aws_data, policy_data, record)

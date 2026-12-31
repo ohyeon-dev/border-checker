@@ -6,9 +6,8 @@ import re
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from auth_support import authed_client
 
-from app.main import app
 from app.services.cloud_evidence import clear_evidence
 from app.services.evaluation_pipeline import run_evaluation
 from app.services.report_service import build_fingerprint, render_report_html
@@ -35,7 +34,7 @@ def fingerprint_in(html):
 class ReportApiTests(unittest.TestCase):
     def setUp(self):
         clear_evidence()
-        self.client = TestClient(app)
+        self.client = authed_client()
 
     def test_report_covers_sender_and_recipient_packs(self):
         response = self.client.post(

@@ -1,8 +1,7 @@
 import unittest
 
-from fastapi.testclient import TestClient
+from auth_support import authed_client
 
-from app.main import app
 from app.services.cloud_discovery.normalizer import normalize_cloud_discovery
 
 
@@ -75,7 +74,7 @@ class CloudDiscoveryTests(unittest.TestCase):
         self.assertEqual(evidence.confidence, "unknown")
 
     def test_existing_evaluate_api_still_accepts_aws_data(self):
-        client = TestClient(app)
+        client = authed_client()
         response = client.post(
             "/api/v1/evaluate",
             json={
@@ -108,7 +107,7 @@ class CloudDiscoveryTests(unittest.TestCase):
         self.assertIn("final_decision", response.json())
 
     def test_cloud_discovery_aws_endpoint_returns_normalized_payload(self):
-        client = TestClient(app)
+        client = authed_client()
         response = client.post(
             "/api/v1/cloud-discovery/aws",
             json={

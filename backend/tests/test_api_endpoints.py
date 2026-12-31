@@ -5,9 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from auth_support import TEST_USER, authed_client
 
-from app.main import app
 from app.services import cloud_connections
 from app.services.pack_loader import list_supported_pack_ids, load_pack
 
@@ -18,7 +17,7 @@ ROLE_ARN = "arn:aws:iam::123456789012:role/BorderCheckerRole-border-checker-demo
 
 class PackApiTests(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(app)
+        self.client = authed_client()
 
     def test_root_and_health(self):
         self.assertEqual(self.client.get("/").json()["status"], "ok")
@@ -53,7 +52,7 @@ class PackApiTests(unittest.TestCase):
 
 class EvaluateApiTests(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(app)
+        self.client = authed_client()
 
     def test_demo_scenarios_evaluate_to_expected_decisions_over_http(self):
         scenarios = self.client.get("/api/v1/samples/demo").json()["scenarios"]
@@ -144,7 +143,7 @@ class AwsConnectionFlowTests(unittest.TestCase):
         store_path = Path(self.temp_dir.name) / "cloud_connections.json"
         self.store_patch = patch.object(cloud_connections, "STORE_PATH", store_path)
         self.store_patch.start()
-        self.client = TestClient(app)
+        self.client = authed_client()
 
     def tearDown(self):
         self.store_patch.stop()
@@ -215,7 +214,7 @@ class AwsConnectionFlowTests(unittest.TestCase):
                 json={"connection_id": started["connection_id"], "role_arn": ROLE_ARN},
             )
         self.assertEqual(response.status_code, 400)
-        record = cloud_connections.get_connection(started["connection_id"])
+        record = cloud_connections.get_connection(started["connection_id"], owner=TEST_USER)
         self.assertEqual(record["status"], "failed")
 
     def test_unknown_connection_returns_404(self):

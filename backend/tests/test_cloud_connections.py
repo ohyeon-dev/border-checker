@@ -1,9 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from auth_support import authed_client
 
-from app.main import app
 from app.schemas.cloud_connections import AWSAccessKeyS3CheckRequest
 from app.services.cloud_discovery.aws_s3_review_service import (
     build_s3_client_from_access_keys,
@@ -68,7 +67,7 @@ class FakeNoTagsS3Client(FakeS3Client):
 
 class CloudConnectionTests(unittest.TestCase):
     def test_aws_connection_start_returns_external_id_and_console_url(self):
-        client = TestClient(app)
+        client = authed_client()
         with patch(
             "app.api.cloud_connections.create_aws_connection",
             return_value={
@@ -87,6 +86,32 @@ class CloudConnectionTests(unittest.TestCase):
         self.assertIn("external_id", body)
         self.assertIn("cloudformation", body["cloudformation_url"])
         self.assertIn("param_ExternalId", body["cloudformation_url"])
+
+    def test_connection_name_keeps_cloudformation_role_name_within_iam_limit(self):
+        from pathlib import Path
+        from urllib.parse import parse_qs, urlparse
+
+        template = (
+            Path(__file__).resolve().parents[1] / "app" / "cloud_templates" / "aws_border_checker_role.yaml"
+        ).read_text(encoding="utf-8")
+        self.assertIn('RoleName: !Sub "BorderCheckerRole-${AWS::StackName}"', template)
+
+        client = authed_client()
+        longest = "n" * 31
+        response = client.post(
+            "/api/v1/cloud-connections/aws/start",
+            json={"connection_name": longest, "region": "ap-southeast-2"},
+        )
+        self.assertEqual(response.status_code, 200)
+        fragment = urlparse(response.json()["cloudformation_url"]).fragment
+        stack_name = parse_qs(fragment.split("?", 1)[1])["stackName"][0]
+        self.assertLessEqual(len(f"BorderCheckerRole-{stack_name}"), 64)
+
+        too_long = client.post(
+            "/api/v1/cloud-connections/aws/start",
+            json={"connection_name": "n" * 32, "region": "ap-southeast-2"},
+        )
+        self.assertEqual(too_long.status_code, 422)
 
     def test_s3_discovery_extracts_tags_and_security_settings(self):
         raw = collect_s3_discovery_with_client(FakeS3Client(), "demo-bucket")
@@ -177,7 +202,7 @@ class CloudConnectionTests(unittest.TestCase):
             "app.api.cloud_discovery.check_s3_bucket_with_access_keys",
             return_value=expected,
         ) as mocked:
-            response = TestClient(app).post(
+            response = authed_client().post(
                 "/api/v1/cloud-discovery/aws/s3/check-with-keys",
                 json={
                     "access_key_id": "AKIAIOSFODNN7EXAMPLE",
@@ -216,7 +241,7 @@ class CloudConnectionTests(unittest.TestCase):
             "app.api.cloud_discovery.apply_recommended_s3_settings_with_access_keys",
             return_value=expected,
         ) as mocked:
-            response = TestClient(app).post(
+            response = authed_client().post(
                 "/api/v1/cloud-discovery/aws/s3/apply-with-keys",
                 json={
                     "access_key_id": "AKIAIOSFODNN7EXAMPLE",

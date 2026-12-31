@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from auth_support import authed_client
 
 from app.core.errors import INTERNAL_ERROR_DETAIL, format_validation_errors
 from app.core.settings import (
@@ -16,7 +16,6 @@ from app.core.settings import (
     ambient_live_discovery_enabled,
     get_cors_origins,
 )
-from app.main import app
 from app.services import cloud_connections
 from app.services.aws_assume_role_service import _aws_error_message
 from app.services.cloud_discovery.aws_s3_review_service import _aws_s3_error_message
@@ -31,7 +30,7 @@ class SecretHandlingTests(unittest.TestCase):
     def test_validation_error_does_not_echo_secret_access_key(self):
         """FastAPI's default 422 body repeats the request body, which for this
         endpoint contains the secret key."""
-        client = TestClient(app)
+        client = authed_client()
         for path in (
             "/api/v1/cloud-discovery/aws/s3/check-with-keys",
             "/api/v1/cloud-discovery/aws/s3/apply-with-keys",
@@ -72,7 +71,7 @@ class SecretHandlingTests(unittest.TestCase):
             "app.api.cloud_discovery.check_s3_bucket_with_access_keys",
             side_effect=KeyError(internal_text),
         ), self.assertLogs("border_checker", level="WARNING"):
-            response = TestClient(app).post(
+            response = authed_client().post(
                 "/api/v1/cloud-discovery/aws/s3/check-with-keys",
                 json={
                     "access_key_id": ACCESS_KEY_ID,
@@ -104,7 +103,7 @@ class InternalErrorTests(unittest.TestCase):
         with patch(
             "app.api.evaluate.evaluate_rules", side_effect=RuntimeError(internal_text)
         ), self.assertLogs("border_checker", level="ERROR"):
-            response = TestClient(app).post(
+            response = authed_client().post(
                 "/api/v1/evaluate-sample", json={"pack_id": "gdpr"}
             )
         self.assertEqual(response.status_code, 500)
@@ -112,7 +111,7 @@ class InternalErrorTests(unittest.TestCase):
         self.assertNotIn("secret", response.text)
 
     def test_wrong_input_type_returns_400_with_field_name(self):
-        response = TestClient(app).post(
+        response = authed_client().post(
             "/api/v1/evaluate",
             json={
                 "pack_id": "gdpr",
@@ -126,7 +125,7 @@ class InternalErrorTests(unittest.TestCase):
 
 class InputValidationTests(unittest.TestCase):
     def setUp(self):
-        self.client = TestClient(app)
+        self.client = authed_client()
 
     def test_invalid_bucket_names_are_rejected(self):
         for bucket_name in (
@@ -226,7 +225,7 @@ class AmbientLiveDiscoveryTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("BORDER_CHECKER_ENABLE_AMBIENT_LIVE_DISCOVERY", None)
             self.assertFalse(ambient_live_discovery_enabled())
-            client = TestClient(app)
+            client = authed_client()
             with patch("app.api.cloud_discovery.collect_aws_s3_bucket_live") as aws_live, patch(
                 "app.api.cloud_discovery.collect_azure_storage_account_live"
             ) as azure_live:
@@ -249,7 +248,7 @@ class AmbientLiveDiscoveryTests(unittest.TestCase):
             with patch(
                 "app.api.cloud_discovery.collect_aws_s3_bucket_live", return_value=raw
             ) as aws_live:
-                response = TestClient(app).post(
+                response = authed_client().post(
                     "/api/v1/cloud-discovery/aws",
                     json={"resource_id": "my-bucket", "mode": "live"},
                 )
@@ -260,7 +259,7 @@ class AmbientLiveDiscoveryTests(unittest.TestCase):
     def test_mock_mode_still_works_without_the_switch(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("BORDER_CHECKER_ENABLE_AMBIENT_LIVE_DISCOVERY", None)
-            response = TestClient(app).post(
+            response = authed_client().post(
                 "/api/v1/cloud-discovery/aws",
                 json={
                     "resource_id": "demo-bucket",
@@ -289,7 +288,7 @@ class CorsSettingsTests(unittest.TestCase):
             self.assertEqual(get_cors_origins(), DEFAULT_CORS_ORIGINS)
 
     def test_unknown_origin_gets_no_cors_header(self):
-        client = TestClient(app)
+        client = authed_client()
         allowed = client.get("/health", headers={"Origin": "http://localhost:3000"})
         blocked = client.get("/health", headers={"Origin": "https://evil.example.com"})
         self.assertEqual(
@@ -309,7 +308,7 @@ class ConnectionStoreTests(unittest.TestCase):
                 def create(index: int) -> None:
                     try:
                         record = cloud_connections.create_aws_connection(
-                            connection_name=f"demo-{index}", region="ap-northeast-2"
+                            connection_name=f"demo-{index}", region="ap-northeast-2", owner="tester"
                         )
                         created.append(record["connection_id"])
                     except Exception as error:  # pragma: no cover
@@ -325,7 +324,7 @@ class ConnectionStoreTests(unittest.TestCase):
                 self.assertEqual(len(set(created)), 40)
                 for connection_id in created:
                     self.assertEqual(
-                        cloud_connections.get_connection(connection_id)["status"], "pending"
+                        cloud_connections.get_connection(connection_id, owner="tester")["status"], "pending"
                     )
                 self.assertFalse(store_path.with_name(store_path.name + ".tmp").exists())
 
@@ -334,7 +333,7 @@ class ConnectionStoreTests(unittest.TestCase):
             store_path = Path(temp_dir) / "cloud_connections.json"
             with patch.object(cloud_connections, "STORE_PATH", store_path):
                 records = [
-                    cloud_connections.create_aws_connection("demo", "ap-northeast-2")
+                    cloud_connections.create_aws_connection("demo", "ap-northeast-2", owner="tester")
                     for _ in range(20)
                 ]
         external_ids = {record["external_id"] for record in records}

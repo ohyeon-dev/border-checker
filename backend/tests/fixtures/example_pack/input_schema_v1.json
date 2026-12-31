@@ -1,0 +1,61 @@
+{
+  "schema_id": "example_pdpx_input_schema_v1",
+  "schema_name": "Example PDPX Input Schema (fictional, test only)",
+  "version": "1.0.0",
+  "description": "Input schema of a made-up sixth jurisdiction. It exists to show that a pack can be added with JSON files only. Singapore (SG) is used as the home country only because it has an AWS region; the rules are not Singapore law.",
+  "groups": {
+    "collected_fields": {
+      "auto": {
+        "current_region": {"type": "string", "required": true, "description": "Where the data is now."},
+        "encryption_at_rest": {"type": ["boolean", "null"], "required": true, "description": "Storage encryption."},
+        "encryption_in_transit": {"type": ["boolean", "null"], "required": true, "description": "HTTPS only."},
+        "access_control_in_place": {"type": ["boolean", "null"], "required": false, "description": "Public access blocked and least privilege."}
+      },
+      "semi_auto": {
+        "contains_special_data": {"type": ["boolean", "null"], "required": false, "description": "Special-category data (this pack's name for sensitive data)."}
+      }
+    },
+    "manual_context_fields": {
+      "dataset_name": {"type": "string", "required": true, "description": "Name of the dataset."},
+      "target_region": {"type": "string", "required": true, "description": "Where the data will go."},
+      "transfer_consent_obtained": {"type": ["boolean", "null"], "required": false, "description": "Data subjects consented to the transfer."},
+      "transfer_contract_in_place": {"type": ["boolean", "null"], "required": false, "description": "A transfer contract with the recipient exists."}
+    },
+    "derived_fields": {
+      "target_country": {"type": ["string", "null"], "description": "Country of target_region."},
+      "target_country_known": {"type": "boolean", "description": "Whether target_region maps to a country."},
+      "transfer_outside_pdpx": {"type": ["boolean", "null"], "description": "Whether the target is outside the home country."},
+      "recipient_country_approved": {"type": "boolean", "description": "Whether the target country is on the approved list."},
+      "pdpx_transfer_basis_available": {"type": "boolean", "description": "Consent, or an approved country with a contract."},
+      "baseline_security_controls_ready": {"type": "boolean", "description": "All three security controls confirmed."}
+    }
+  },
+  "derivations": [
+    {"field": "target_country", "expr": {"country_of_region": {"field": "target_region"}}},
+    {"field": "target_country_known", "expr": {"not_null": {"field": "target_country"}}},
+    {"field": "transfer_outside_pdpx", "expr": {"if": [
+      {"is_null": {"field": "target_country"}},
+      {"const": null},
+      {"neq": [{"field": "target_country"}, {"const": "SG"}]}
+    ]}},
+    {"field": "recipient_country_approved", "expr": {"in_set": [{"field": "target_country"}, "PDPX_APPROVED_COUNTRIES"]}},
+    {"field": "pdpx_transfer_basis_available", "expr": {"any": [
+      {"is_true": {"field": "transfer_consent_obtained"}},
+      {"all": [
+        {"is_true": {"field": "recipient_country_approved"}},
+        {"is_true": {"field": "transfer_contract_in_place"}}
+      ]}
+    ]}},
+    {"field": "baseline_security_controls_ready", "expr": {"all": [
+      {"is_true": {"field": "encryption_at_rest"}},
+      {"is_true": {"field": "encryption_in_transit"}},
+      {"is_true": {"field": "access_control_in_place"}}
+    ]}}
+  ],
+  "value_sets": {
+    "PDPX_APPROVED_COUNTRIES": ["JP", "KR", "UK"]
+  },
+  "cloud_fact_aliases": {
+    "contains_sensitive_data": "contains_special_data"
+  }
+}

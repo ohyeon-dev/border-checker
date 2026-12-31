@@ -1,0 +1,116 @@
+{
+  "pack_id": "example_pdpx",
+  "pack_name": "Example PDPX (fictional, test only)",
+  "jurisdiction": "Fictional jurisdiction X",
+  "version": "1.0.0",
+  "description": "A made-up sixth pack used by tests/test_pack_extensibility.py. Not legal content.",
+  "supported_decisions": ["deny", "manual_review", "condition_allow", "allow"],
+  "decision_model": {
+    "precedence": ["deny", "manual_review", "condition_allow", "allow"],
+    "method": "strictest_triggered_decision_wins"
+  },
+  "source_references": ["None: fictional pack for tests."],
+  "assumptions": ["Test fixture only."],
+  "limitations": ["Not a real law."],
+  "disclaimer": "Fictional pack for automated tests. Do not use for real decisions.",
+  "review_guidance": ["PDPX 가상 팩: 테스트 전용입니다."],
+  "transfer_wording": {
+    "flag": "transfer_outside_pdpx",
+    "label": "가상 법제 PDPX",
+    "noun": "역외 이전"
+  },
+  "reviewer_checklist": [
+    {"when": {"is_true": {"field": "contains_special_data"}}, "text": "PDPX 특수 정보 처리 근거를 확인하세요."},
+    {"when": {"is_true": {"field": "transfer_outside_pdpx"}}, "text": "PDPX 역외 이전 동의 또는 승인국 계약을 확인하세요."},
+    {"when": {"in": [{"field": "final_decision"}, ["deny", "manual_review"]]}, "text": "PDPX 담당자 검토를 거치세요."}
+  ],
+  "field_labels": {
+    "transfer_outside_pdpx": "PDPX 역외 이전 여부",
+    "pdpx_transfer_basis_available": "PDPX 이전 근거",
+    "contains_special_data": "PDPX 특수 정보 포함 여부"
+  },
+  "sample_scenarios": [
+    {"scenario_id": "pdpx-domestic-secure", "name": "Domestic, secure", "expected_decision": "allow"},
+    {"scenario_id": "pdpx-us-no-basis", "name": "To the US without a basis", "expected_decision": "deny"},
+    {"scenario_id": "pdpx-jp-contract-weak-security", "name": "Approved country with contract, weak security", "expected_decision": "condition_allow"},
+    {"scenario_id": "pdpx-unknown-region", "name": "Unknown target region", "expected_decision": "manual_review"}
+  ],
+  "rules": [
+    {
+      "rule_id": "pdpx-target-unknown",
+      "article": "PDPX Art. 1",
+      "title": "Target country unknown",
+      "category": "cross_border_transfer",
+      "priority": 95,
+      "decision": "manual_review",
+      "when": {"field": "target_country_known", "eq": false},
+      "required_evidence": ["Target location"],
+      "required_actions": ["Confirm where the data will be stored."],
+      "message": "대상 국가를 알 수 없어 PDPX 역외 이전 여부를 판단할 수 없습니다.",
+      "references": ["PDPX Art. 1 (fictional)"]
+    },
+    {
+      "rule_id": "pdpx-transfer-without-basis",
+      "article": "PDPX Art. 2",
+      "title": "Transfer without basis",
+      "category": "cross_border_transfer",
+      "priority": 100,
+      "decision": "deny",
+      "when": {"all": [
+        {"field": "transfer_outside_pdpx", "eq": true},
+        {"field": "pdpx_transfer_basis_available", "eq": false}
+      ]},
+      "required_evidence": ["Consent records or transfer contract"],
+      "required_actions": ["Obtain consent or sign a contract with a recipient in an approved country."],
+      "message": "PDPX 역외 이전 근거가 없습니다.",
+      "references": ["PDPX Art. 2 (fictional)"]
+    },
+    {
+      "rule_id": "pdpx-special-data-unknown",
+      "article": "PDPX Art. 3",
+      "title": "Special data not confirmed",
+      "category": "special_data",
+      "priority": 80,
+      "decision": "manual_review",
+      "when": {"field": "contains_special_data", "is_null": true},
+      "required_evidence": ["Data inventory"],
+      "required_actions": ["Confirm whether special-category data is included."],
+      "message": "특수 정보 포함 여부가 확인되지 않았습니다.",
+      "references": ["PDPX Art. 3 (fictional)"]
+    },
+    {
+      "rule_id": "pdpx-security-gap",
+      "article": "PDPX Art. 4",
+      "title": "Security controls incomplete",
+      "category": "security",
+      "priority": 60,
+      "decision": "condition_allow",
+      "when": {"field": "baseline_security_controls_ready", "eq": false},
+      "required_evidence": ["Encryption and access control settings"],
+      "required_actions": ["Enable encryption at rest, HTTPS only and access control."],
+      "message": "기본 보안 통제가 모두 확인되지 않았습니다.",
+      "references": ["PDPX Art. 4 (fictional)"]
+    },
+    {
+      "rule_id": "pdpx-allowed-path",
+      "article": "PDPX Art. 5",
+      "title": "Processing allowed",
+      "category": "cross_border_transfer",
+      "priority": 10,
+      "decision": "allow",
+      "when": {"all": [
+        {"field": "target_country_known", "eq": true},
+        {"field": "contains_special_data", "eq": false},
+        {"field": "baseline_security_controls_ready", "eq": true},
+        {"any": [
+          {"field": "transfer_outside_pdpx", "eq": false},
+          {"field": "pdpx_transfer_basis_available", "eq": true}
+        ]}
+      ]},
+      "required_evidence": [],
+      "required_actions": [],
+      "message": "PDPX 기준 주요 요건이 확인되었습니다.",
+      "references": ["PDPX Art. 5 (fictional)"]
+    }
+  ]
+}
